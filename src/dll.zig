@@ -543,6 +543,11 @@ fn dumpRenderers(targets: *const MaskPatchTargets, array_object: ?*anyopaque) vo
     }
 }
 
+fn rendererNameContains(targets: *const MaskPatchTargets, renderer: ?*anyopaque, needle: []const u8) bool {
+    if (renderer == null) return false;
+    return stringContains(targets, invoke(targets, targets.object_get_name, renderer, null), needle);
+}
+
 fn endminRendererNames(targets: *const MaskPatchTargets, renderer: ?*anyopaque, object_name_out: *?*anyopaque, mesh_name_out: *?*anyopaque) bool {
     if (renderer == null) return false;
 
@@ -559,6 +564,11 @@ fn endminRendererNames(targets: *const MaskPatchTargets, renderer: ?*anyopaque, 
 }
 
 fn rendererLooksLikeEndminMask(targets: *const MaskPatchTargets, renderer: ?*anyopaque) bool {
+    const fast_endmin = rendererNameContains(targets, renderer, "endminf") or rendererNameContains(targets, renderer, "endminm");
+    if (fast_endmin and (rendererNameContains(targets, renderer, "cloth_03") or rendererNameContains(targets, renderer, "cloth_05"))) {
+        return true;
+    }
+
     var object_name: ?*anyopaque = null;
     var mesh_name: ?*anyopaque = null;
     if (!endminRendererNames(targets, renderer, &object_name, &mesh_name)) return false;
@@ -570,6 +580,9 @@ fn rendererLooksLikeEndminMask(targets: *const MaskPatchTargets, renderer: ?*any
 fn rendererLooksLikeExtraShadowTarget(targets: *const MaskPatchTargets, renderer: ?*anyopaque) bool {
     const slot = @atomicLoad(usize, &g_extra_shadow_slot, .acquire);
     if (slot == 0 or slot >= EXTRA_SHADOW_TARGETS.len) return false;
+
+    const fast_endmin = rendererNameContains(targets, renderer, "endminf") or rendererNameContains(targets, renderer, "endminm");
+    if (fast_endmin and rendererNameContains(targets, renderer, EXTRA_SHADOW_TARGETS[slot])) return true;
 
     var object_name: ?*anyopaque = null;
     var mesh_name: ?*anyopaque = null;
@@ -648,7 +661,6 @@ fn scanAndHideEndminMask() void {
         const renderer = il2cppArrayElement(array_object, index);
         if (rendererLooksLikeEndminMask(targets, renderer) or rendererLooksLikeExtraShadowTarget(targets, renderer)) {
             setRendererEnabled(targets, renderer, false);
-            setRendererGameObjectActive(targets, renderer, false);
             matched += 1;
         }
     }
@@ -928,20 +940,14 @@ fn patchThread(_: ?*anyopaque) callconv(.winapi) DWORD {
     var was_extra_combo_down = altDown() and keyDown(VK_F9);
     var was_combo_down = altDown() and keyDown(VK_F12);
     var direct_scan_elapsed: DWORD = 0;
-    var status_elapsed: DWORD = 0;
     var toast_elapsed: DWORD = 0;
     while (true) {
         Sleep(POLL);
         direct_scan_elapsed +%= POLL;
-        status_elapsed +%= POLL;
         toast_elapsed +%= POLL;
         if (hotkeyWindowActive() and direct_scan_elapsed >= 100) {
             direct_scan_elapsed = 0;
             scanAndHideEndminMask();
-        }
-        if (status_elapsed >= 2000) {
-            status_elapsed = 0;
-            writeDebugStatus();
         }
         if (toast_elapsed >= 50) {
             toast_elapsed = 0;
