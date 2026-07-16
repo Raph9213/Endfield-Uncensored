@@ -24,22 +24,15 @@ const DLL_PROCESS_ATTACH: DWORD = 1;
 const MEM_COMMIT: DWORD = 0x00001000;
 const MEM_RESERVE: DWORD = 0x00002000;
 const PAGE_EXECUTE_READWRITE: DWORD = 0x40;
-const GENERIC_WRITE: DWORD = 0x40000000;
-const FILE_SHARE_READ: DWORD = 0x00000001;
-const CREATE_ALWAYS: DWORD = 2;
-const FILE_ATTRIBUTE_NORMAL: DWORD = 0x00000080;
-const INVALID_SET_FILE_POINTER: DWORD = 0xFFFFFFFF;
 const VK_MENU: c_int = 0x12;
-const VK_F8: c_int = 0x77;
-const VK_F9: c_int = 0x78;
 const VK_F12: c_int = 0x7B;
 const VK_LMENU: c_int = 0xA4;
 const VK_RMENU: c_int = 0xA5;
 const KEY_DOWN_MASK: u16 = 0x8000;
 const POLL: DWORD = 25;
+const MASK_SCAN_IDLE_INTERVAL_MS: DWORD = 250;
 const JUMP_SIZE: usize = 12;
 const MAX_STOLEN_BYTES: usize = 32;
-const MAX_PATH: DWORD = 260;
 const WS_POPUP: DWORD = 0x80000000;
 const WS_EX_TOPMOST: DWORD = 0x00000008;
 const WS_EX_TOOLWINDOW: DWORD = 0x00000080;
@@ -96,31 +89,15 @@ const WNDCLASSEXA = extern struct {
 };
 
 extern "kernel32" fn GetModuleHandleA(lpModuleName: ?[*:0]const u8) callconv(.winapi) ?HMODULE;
-extern "kernel32" fn GetModuleFileNameA(hModule: ?HMODULE, lpFilename: [*]u8, nSize: DWORD) callconv(.winapi) DWORD;
 extern "kernel32" fn GetProcAddress(hModule: HMODULE, lpProcName: [*:0]const u8) callconv(.winapi) ?*anyopaque;
 extern "kernel32" fn Sleep(dwMilliseconds: DWORD) callconv(.winapi) void;
+extern "kernel32" fn GetTickCount64() callconv(.winapi) u64;
 extern "kernel32" fn GetCurrentProcess() callconv(.winapi) HANDLE;
 extern "kernel32" fn GetCurrentProcessId() callconv(.winapi) DWORD;
 extern "kernel32" fn FlushInstructionCache(hProcess: HANDLE, lpBaseAddress: ?*const anyopaque, dwSize: SIZE_T) callconv(.winapi) BOOL;
 extern "kernel32" fn VirtualAlloc(lpAddress: ?LPVOID, dwSize: SIZE_T, flAllocationType: DWORD, flProtect: DWORD) callconv(.winapi) ?LPVOID;
 extern "kernel32" fn VirtualProtect(lpAddress: LPVOID, dwSize: SIZE_T, flNewProtect: DWORD, lpflOldProtect: *DWORD) callconv(.winapi) BOOL;
 extern "kernel32" fn CloseHandle(hObject: HANDLE) callconv(.winapi) BOOL;
-extern "kernel32" fn CreateFileA(
-    lpFileName: [*:0]const u8,
-    dwDesiredAccess: DWORD,
-    dwShareMode: DWORD,
-    lpSecurityAttributes: ?*anyopaque,
-    dwCreationDisposition: DWORD,
-    dwFlagsAndAttributes: DWORD,
-    hTemplateFile: ?HANDLE,
-) callconv(.winapi) ?HANDLE;
-extern "kernel32" fn WriteFile(
-    hFile: HANDLE,
-    lpBuffer: ?*const anyopaque,
-    nNumberOfBytesToWrite: DWORD,
-    lpNumberOfBytesWritten: ?*DWORD,
-    lpOverlapped: ?*anyopaque,
-) callconv(.winapi) BOOL;
 extern "kernel32" fn CreateThread(
     lpThreadAttributes: ?*anyopaque,
     dwStackSize: SIZE_T,
@@ -164,8 +141,9 @@ const Il2CppTypeGetObjectFn = *const fn (?*anyopaque) callconv(.c) ?*anyopaque;
 const Il2CppRuntimeInvokeFn = *const fn (?*Il2CppMethodInfo, ?*anyopaque, ?[*]?*anyopaque, ?*?*anyopaque) callconv(.c) ?*anyopaque;
 const Il2CppStringCharsFn = *const fn (?*anyopaque) callconv(.c) ?[*]const u16;
 const Il2CppStringLengthFn = *const fn (?*anyopaque) callconv(.c) c_int;
-const Il2CppObjectUnboxFn = *const fn (?*anyopaque) callconv(.c) ?*anyopaque;
 const InstanceVoidMethod = *const fn (?*anyopaque, ?*Il2CppMethodInfo) callconv(.c) void;
+const StaticVoidMethod = *const fn (?*Il2CppMethodInfo) callconv(.c) void;
+const SetEntityDitherMethod = *const fn (?*anyopaque, f32, i32, ?*Il2CppMethodInfo) callconv(.c) void;
 
 const Il2CppMethodInfo = extern struct {
     address: usize,
@@ -174,6 +152,9 @@ const Il2CppMethodInfo = extern struct {
 const PatchTargets = struct {
     evaluate: *Il2CppMethodInfo,
     force_clear: *Il2CppMethodInfo,
+    set_entity_dither: ?*Il2CppMethodInfo,
+    execute_tasks: ?*Il2CppMethodInfo,
+    sync_exec: ?*Il2CppMethodInfo,
     mask: MaskPatchTargets,
 };
 
@@ -185,26 +166,20 @@ const Hook = struct {
 };
 
 const MaskPatchTargets = struct {
-    domain: ?*anyopaque,
-    thread_attach: Il2CppThreadAttachFn,
     runtime_invoke: Il2CppRuntimeInvokeFn,
     string_chars: Il2CppStringCharsFn,
     string_length: Il2CppStringLengthFn,
-    object_unbox: Il2CppObjectUnboxFn,
     renderer_type: ?*anyopaque,
     skinned_renderer_type: ?*anyopaque,
     mesh_filter_type: ?*anyopaque,
     find_objects_of_type: *Il2CppMethodInfo,
     object_get_name: *Il2CppMethodInfo,
     component_get_component: ?*Il2CppMethodInfo,
-    component_get_game_object: *Il2CppMethodInfo,
-    game_object_set_active: *Il2CppMethodInfo,
     renderer_set_enabled: *Il2CppMethodInfo,
     renderer_get_shared_material: ?*Il2CppMethodInfo,
     skinned_get_shared_mesh: *Il2CppMethodInfo,
     mesh_filter_get_shared_mesh: ?*Il2CppMethodInfo,
     mesh_get_name: *Il2CppMethodInfo,
-    mesh_get_vertex_count: *Il2CppMethodInfo,
 };
 
 const Il2CppArray = extern struct {
@@ -215,35 +190,20 @@ const Il2CppArray = extern struct {
 };
 
 var g_enabled = true;
-var g_mask_enabled = true;
-var g_hide_log_written = false;
-var g_total_mask_scans: usize = 0;
-var g_last_mask_scan_renderers: usize = 0;
-var g_last_mask_scan_matches: usize = 0;
-var g_extra_shadow_slot: usize = 0;
+var g_scan_in_progress = false;
 var g_force_clear_method: ?*Il2CppMethodInfo = null;
 var g_mask_targets: ?MaskPatchTargets = null;
 var g_camera_hook = Hook{};
+var g_entity_dither_hook = Hook{};
+var g_execute_tasks_hook = Hook{};
+var g_sync_exec_hook = Hook{};
+var g_last_mask_scan_tick: u64 = 0;
 var g_toast_window: ?HWND = null;
 var g_toast_class_registered = false;
 var g_toast_ms_remaining: DWORD = 0;
 var g_toast_text: [160]u8 = [_]u8{0} ** 160;
 var g_toast_text_len: usize = 0;
 var g_dll_instance: ?HINSTANCE = null;
-
-const EXTRA_SHADOW_TARGETS = [_][]const u8{
-    "off",
-    "vfxpart_01",
-    "cloth_05",
-    "cloth_04",
-    "cloth_02",
-    "cloth_01",
-    "face_01",
-    "eyeshadow_01",
-    "eyebrow_01",
-    "hair_01",
-    "body_01",
-};
 
 fn winBool(value: bool) BOOL {
     return switch (@typeInfo(BOOL)) {
@@ -445,104 +405,6 @@ fn objectOrMeshContains(targets: *const MaskPatchTargets, object_name: ?*anyopaq
         stringContains(targets, material_name, needle);
 }
 
-fn stringToAscii(targets: *const MaskPatchTargets, string_object: ?*anyopaque, out: []u8) []const u8 {
-    if (out.len == 0 or string_object == null) return "";
-    const raw_len = targets.string_length(string_object);
-    if (raw_len <= 0) return "";
-    const chars = targets.string_chars(string_object) orelse return "";
-    const n = @min(@as(usize, @intCast(raw_len)), out.len);
-    var i: usize = 0;
-    while (i < n) : (i += 1) {
-        const ch = chars[i];
-        out[i] = if (ch >= 0x20 and ch <= 0x7E) @intCast(ch) else '?';
-    }
-    return out[0..n];
-}
-
-fn meshVertexCount(targets: *const MaskPatchTargets, mesh: ?*anyopaque) i32 {
-    const boxed = invoke(targets, targets.mesh_get_vertex_count, mesh, null) orelse return -1;
-    const unboxed = targets.object_unbox(boxed) orelse return -1;
-    const value: *align(1) const i32 = @ptrCast(unboxed);
-    return value.*;
-}
-
-fn writeAll(handle: HANDLE, text: []const u8) void {
-    if (text.len == 0) return;
-    var written: DWORD = 0;
-    _ = WriteFile(handle, text.ptr, @intCast(text.len), &written, null);
-}
-
-fn createOutputFile(filename: []const u8) ?HANDLE {
-    var path_buf: [MAX_PATH]u8 = undefined;
-    const instance = g_dll_instance orelse return null;
-    const path_len = GetModuleFileNameA(@ptrCast(instance), &path_buf, @intCast(path_buf.len));
-    if (path_len == 0 or path_len >= path_buf.len) return null;
-
-    var dir_len: usize = @intCast(path_len);
-    while (dir_len > 0) : (dir_len -= 1) {
-        const ch = path_buf[dir_len - 1];
-        if (ch == '\\' or ch == '/') break;
-    }
-
-    if (dir_len + filename.len + 1 > path_buf.len) return null;
-    @memcpy(path_buf[dir_len .. dir_len + filename.len], filename);
-    path_buf[dir_len + filename.len] = 0;
-
-    return CreateFileA(
-        @ptrCast(&path_buf),
-        GENERIC_WRITE,
-        FILE_SHARE_READ,
-        null,
-        CREATE_ALWAYS,
-        FILE_ATTRIBUTE_NORMAL,
-        null,
-    );
-}
-
-fn dumpRendererLine(handle: HANDLE, targets: *const MaskPatchTargets, index: usize, renderer: ?*anyopaque) void {
-    const object_name = invoke(targets, targets.object_get_name, renderer, null);
-    const game_object = invoke(targets, targets.component_get_game_object, renderer, null);
-    const game_object_name = invoke(targets, targets.object_get_name, game_object, null);
-    const material = if (targets.renderer_get_shared_material) |method| invoke(targets, method, renderer, null) else null;
-    const material_name = invoke(targets, targets.object_get_name, material, null);
-    const mesh = rendererSharedMesh(targets, renderer);
-    const mesh_name = if (mesh) |mesh_object| invoke(targets, targets.mesh_get_name, mesh_object, null) else null;
-    const verts = meshVertexCount(targets, mesh);
-
-    var object_buf: [192]u8 = undefined;
-    var game_object_buf: [192]u8 = undefined;
-    var mesh_buf: [192]u8 = undefined;
-    var material_buf: [192]u8 = undefined;
-    const object_text = stringToAscii(targets, object_name, &object_buf);
-    const game_object_text = stringToAscii(targets, game_object_name, &game_object_buf);
-    const mesh_text = stringToAscii(targets, mesh_name, &mesh_buf);
-    const material_text = stringToAscii(targets, material_name, &material_buf);
-
-    var line_buf: [1024]u8 = undefined;
-    const line = std.fmt.bufPrint(
-        &line_buf,
-        "#{d} renderer=\"{s}\" gameObject=\"{s}\" mesh=\"{s}\" material=\"{s}\" vertices={d}\r\n",
-        .{ index, object_text, game_object_text, mesh_text, material_text, verts },
-    ) catch return;
-    writeAll(handle, line);
-}
-
-fn dumpRenderers(targets: *const MaskPatchTargets, array_object: ?*anyopaque) void {
-    const handle = createOutputFile("renderer-dump.txt") orelse return;
-    defer _ = CloseHandle(handle);
-
-    writeAll(handle, "EFU Endministrator mask renderer dump\r\n");
-    const count = il2cppArrayLen(array_object);
-    var header_buf: [96]u8 = undefined;
-    const header = std.fmt.bufPrint(&header_buf, "Renderer count={d}\r\n", .{count}) catch "";
-    writeAll(handle, header);
-
-    var index: usize = 0;
-    while (index < count) : (index += 1) {
-        dumpRendererLine(handle, targets, index, il2cppArrayElement(array_object, index));
-    }
-}
-
 fn rendererNameContains(targets: *const MaskPatchTargets, renderer: ?*anyopaque, needle: []const u8) bool {
     if (renderer == null) return false;
     return stringContains(targets, invoke(targets, targets.object_get_name, renderer, null), needle);
@@ -577,78 +439,16 @@ fn rendererLooksLikeEndminMask(targets: *const MaskPatchTargets, renderer: ?*any
         objectOrMeshContains(targets, object_name, mesh_name, null, "cloth_05");
 }
 
-fn rendererLooksLikeExtraShadowTarget(targets: *const MaskPatchTargets, renderer: ?*anyopaque) bool {
-    const slot = @atomicLoad(usize, &g_extra_shadow_slot, .acquire);
-    if (slot == 0 or slot >= EXTRA_SHADOW_TARGETS.len) return false;
-
-    const fast_endmin = rendererNameContains(targets, renderer, "endminf") or rendererNameContains(targets, renderer, "endminm");
-    if (fast_endmin and rendererNameContains(targets, renderer, EXTRA_SHADOW_TARGETS[slot])) return true;
-
-    var object_name: ?*anyopaque = null;
-    var mesh_name: ?*anyopaque = null;
-    if (!endminRendererNames(targets, renderer, &object_name, &mesh_name)) return false;
-
-    return objectOrMeshContains(targets, object_name, mesh_name, null, EXTRA_SHADOW_TARGETS[slot]);
-}
-
 fn setRendererEnabled(targets: *const MaskPatchTargets, renderer: ?*anyopaque, enabled: bool) void {
     var enabled_arg = enabled;
     var args = [_]?*anyopaque{@ptrCast(&enabled_arg)};
     _ = invoke(targets, targets.renderer_set_enabled, renderer, &args);
 }
 
-fn setRendererGameObjectActive(targets: *const MaskPatchTargets, renderer: ?*anyopaque, active: bool) void {
-    const game_object = invoke(targets, targets.component_get_game_object, renderer, null) orelse return;
-    var active_arg = active;
-    var args = [_]?*anyopaque{@ptrCast(&active_arg)};
-    _ = invoke(targets, targets.game_object_set_active, game_object, &args);
-}
-
-fn writeHideLogOnce(count: usize) void {
-    if (@atomicLoad(bool, &g_hide_log_written, .acquire)) return;
-    @atomicStore(bool, &g_hide_log_written, true, .release);
-
-    const handle = createOutputFile("hide-log.txt") orelse return;
-    defer _ = CloseHandle(handle);
-
-    var buf: [128]u8 = undefined;
-    const text = std.fmt.bufPrint(&buf, "matched-mask-renderers={d}\r\n", .{count}) catch return;
-    writeAll(handle, text);
-}
-
-fn writeDebugStatus() void {
-    const handle = createOutputFile("debug-status.txt") orelse return;
-    defer _ = CloseHandle(handle);
-
-    const extra_slot = @atomicLoad(usize, &g_extra_shadow_slot, .acquire);
-    const extra_target = if (extra_slot < EXTRA_SHADOW_TARGETS.len) EXTRA_SHADOW_TARGETS[extra_slot] else "invalid";
-    var buf: [512]u8 = undefined;
-    const text = std.fmt.bufPrint(
-        &buf,
-        "EFU Endministrator Mask Debug\r\nmask-enabled={}\r\nuncensor-enabled={}\r\ntotal-mask-scans={d}\r\nlast-scan-renderers={d}\r\nlast-scan-matches={d}\r\nextra-slot={d} target={s}\r\nhotkeys: Alt+F8 dump, Alt+F9 extra target, Alt+F12 uncensor toggle\r\n",
-        .{
-            @atomicLoad(bool, &g_mask_enabled, .acquire),
-            @atomicLoad(bool, &g_enabled, .acquire),
-            g_total_mask_scans,
-            g_last_mask_scan_renderers,
-            g_last_mask_scan_matches,
-            extra_slot,
-            extra_target,
-        },
-    ) catch return;
-    writeAll(handle, text);
-}
-
-fn dumpAllRenderers() void {
-    const targets = &(g_mask_targets orelse return);
-    const type_arg = targets.renderer_type orelse targets.skinned_renderer_type orelse return;
-    var args = [_]?*anyopaque{type_arg};
-    const array_object = invoke(targets, targets.find_objects_of_type, null, &args) orelse return;
-    dumpRenderers(targets, array_object);
-}
-
 fn scanAndHideEndminMask() void {
-    if (!@atomicLoad(bool, &g_mask_enabled, .acquire)) return;
+    if (@atomicRmw(bool, &g_scan_in_progress, .Xchg, true, .acq_rel)) return;
+    defer @atomicStore(bool, &g_scan_in_progress, false, .release);
+
     const targets = &(g_mask_targets orelse return);
     const type_arg = targets.skinned_renderer_type orelse targets.renderer_type orelse return;
     var args = [_]?*anyopaque{type_arg};
@@ -656,29 +456,10 @@ fn scanAndHideEndminMask() void {
 
     const count = il2cppArrayLen(array_object);
     var index: usize = 0;
-    var matched: usize = 0;
     while (index < count) : (index += 1) {
         const renderer = il2cppArrayElement(array_object, index);
-        if (rendererLooksLikeEndminMask(targets, renderer) or rendererLooksLikeExtraShadowTarget(targets, renderer)) {
-            setRendererEnabled(targets, renderer, false);
-            matched += 1;
-        }
+        if (rendererLooksLikeEndminMask(targets, renderer)) setRendererEnabled(targets, renderer, false);
     }
-    g_total_mask_scans +%= 1;
-    g_last_mask_scan_renderers = count;
-    g_last_mask_scan_matches = matched;
-    if (matched > 0) writeHideLogOnce(matched);
-}
-
-fn writeExtraSlotTarget() void {
-    const slot = @atomicLoad(usize, &g_extra_shadow_slot, .acquire);
-    const target = if (slot < EXTRA_SHADOW_TARGETS.len) EXTRA_SHADOW_TARGETS[slot] else "invalid";
-    const handle = createOutputFile("extra-shadow-target.txt") orelse return;
-    defer _ = CloseHandle(handle);
-
-    var buf: [128]u8 = undefined;
-    const text = std.fmt.bufPrint(&buf, "extra-slot={d} target={s}\r\n", .{ slot, target }) catch return;
-    writeAll(handle, text);
 }
 
 fn waitForModule(module_name: [*:0]const u8) HMODULE {
@@ -852,20 +633,24 @@ fn resolvePatchTargets() ?PatchTargets {
     const runtime_invoke: Il2CppRuntimeInvokeFn = @ptrCast(GetProcAddress(game_assembly, "il2cpp_runtime_invoke") orelse return null);
     const string_chars: Il2CppStringCharsFn = @ptrCast(GetProcAddress(game_assembly, "il2cpp_string_chars") orelse return null);
     const string_length: Il2CppStringLengthFn = @ptrCast(GetProcAddress(game_assembly, "il2cpp_string_length") orelse return null);
-    const object_unbox: Il2CppObjectUnboxFn = @ptrCast(GetProcAddress(game_assembly, "il2cpp_object_unbox") orelse return null);
 
     const domain = domain_get() orelse return null;
+    _ = thread_attach(domain);
     const assembly = assembly_open(domain, "Gameplay.Beyond.dll") orelse return null;
     const image = assembly_get_image(assembly) orelse return null;
     const camera_class = class_from_name(image, "Beyond.Gameplay.View", "CameraMono") orelse return null;
+    const view_utils_class = class_from_name(image, "Beyond.Gameplay.View", "ViewUtils");
     const evaluate = method_from_name(camera_class, "EvaluateAllTouchedEntities", 0) orelse return null;
     const force_clear = method_from_name(camera_class, "ForceClearDither", 0) orelse return null;
+    const set_entity_dither = if (view_utils_class) |klass| method_from_name(klass, "SetEntityDither", 3) else null;
 
     const unity_assembly = assembly_open(domain, "UnityEngine.CoreModule.dll") orelse return null;
     const unity_image = assembly_get_image(unity_assembly) orelse return null;
     const object_class = class_from_name(unity_image, "UnityEngine", "Object") orelse return null;
+    const synchronization_context_class = class_from_name(unity_image, "UnityEngine", "UnitySynchronizationContext");
+    const execute_tasks = if (synchronization_context_class) |klass| method_from_name(klass, "ExecuteTasks", 0) else null;
+    const sync_exec = if (synchronization_context_class) |klass| method_from_name(klass, "Exec", 0) else null;
     const component_class = class_from_name(unity_image, "UnityEngine", "Component") orelse return null;
-    const game_object_class = class_from_name(unity_image, "UnityEngine", "GameObject") orelse return null;
     const renderer_class = class_from_name(unity_image, "UnityEngine", "Renderer") orelse return null;
     const skinned_class = class_from_name(unity_image, "UnityEngine", "SkinnedMeshRenderer") orelse return null;
     const mesh_filter_class = class_from_name(unity_image, "UnityEngine", "MeshFilter");
@@ -879,42 +664,45 @@ fn resolvePatchTargets() ?PatchTargets {
     const find_objects = method_from_name(object_class, "FindObjectsOfType", 1) orelse return null;
     const object_get_name = method_from_name(object_class, "get_name", 0) orelse return null;
     const component_get_component = method_from_name(component_class, "GetComponent", 1);
-    const component_get_game_object = method_from_name(component_class, "get_gameObject", 0) orelse return null;
-    const game_object_set_active = method_from_name(game_object_class, "SetActive", 1) orelse return null;
     const renderer_set_enabled = method_from_name(renderer_class, "set_enabled", 1) orelse return null;
     const renderer_get_shared_material = method_from_name(renderer_class, "get_sharedMaterial", 0);
     const skinned_get_shared_mesh = method_from_name(skinned_class, "get_sharedMesh", 0) orelse return null;
     const mesh_filter_get_shared_mesh = if (mesh_filter_class) |klass| method_from_name(klass, "get_sharedMesh", 0) else null;
     const mesh_get_name = method_from_name(mesh_class, "get_name", 0) orelse return null;
-    const mesh_get_vertex_count = method_from_name(mesh_class, "get_vertexCount", 0) orelse return null;
 
     if (evaluate.address == 0 or force_clear.address == 0) return null;
     return .{
         .evaluate = evaluate,
         .force_clear = force_clear,
+        .set_entity_dither = set_entity_dither,
+        .execute_tasks = execute_tasks,
+        .sync_exec = sync_exec,
         .mask = .{
-            .domain = domain,
-            .thread_attach = thread_attach,
             .runtime_invoke = runtime_invoke,
             .string_chars = string_chars,
             .string_length = string_length,
-            .object_unbox = object_unbox,
             .renderer_type = renderer_type,
             .skinned_renderer_type = skinned_type,
             .mesh_filter_type = mesh_filter_type,
             .find_objects_of_type = find_objects,
             .object_get_name = object_get_name,
             .component_get_component = component_get_component,
-            .component_get_game_object = component_get_game_object,
-            .game_object_set_active = game_object_set_active,
             .renderer_set_enabled = renderer_set_enabled,
             .renderer_get_shared_material = renderer_get_shared_material,
             .skinned_get_shared_mesh = skinned_get_shared_mesh,
             .mesh_filter_get_shared_mesh = mesh_filter_get_shared_mesh,
             .mesh_get_name = mesh_get_name,
-            .mesh_get_vertex_count = mesh_get_vertex_count,
         },
     };
+}
+
+fn runMainThreadMaskWork() void {
+    const now = GetTickCount64();
+    if (now -% g_last_mask_scan_tick < MASK_SCAN_IDLE_INTERVAL_MS) return;
+    if (!hotkeyWindowActive()) return;
+
+    g_last_mask_scan_tick = now;
+    scanAndHideEndminMask();
 }
 
 fn cameraEvaluateHook(instance: ?*anyopaque, method_info: ?*Il2CppMethodInfo) callconv(.c) void {
@@ -928,27 +716,57 @@ fn cameraEvaluateHook(instance: ?*anyopaque, method_info: ?*Il2CppMethodInfo) ca
     force_clear(instance, method);
 }
 
+fn setEntityDitherHook(entity: ?*anyopaque, alpha: f32, source: i32, method_info: ?*Il2CppMethodInfo) callconv(.c) void {
+    const trampoline = g_entity_dither_hook.trampoline orelse return;
+    const original: SetEntityDitherMethod = @ptrCast(trampoline);
+    original(entity, if (@atomicLoad(bool, &g_enabled, .acquire)) 1.0 else alpha, source, method_info);
+}
+
+fn unityExecuteTasksHook(method_info: ?*Il2CppMethodInfo) callconv(.c) void {
+    const trampoline = g_execute_tasks_hook.trampoline orelse return;
+    const original: StaticVoidMethod = @ptrCast(trampoline);
+    original(method_info);
+    runMainThreadMaskWork();
+}
+
+fn unitySynchronizationExecHook(instance: ?*anyopaque, method_info: ?*Il2CppMethodInfo) callconv(.c) void {
+    const trampoline = g_sync_exec_hook.trampoline orelse return;
+    const original: InstanceVoidMethod = @ptrCast(trampoline);
+    original(instance, method_info);
+    runMainThreadMaskWork();
+}
+
 fn patchThread(_: ?*anyopaque) callconv(.winapi) DWORD {
     const targets = resolvePatchTargets() orelse return 0;
     g_force_clear_method = targets.force_clear;
     g_mask_targets = targets.mask;
-    _ = targets.mask.thread_attach(targets.mask.domain);
     if (!installJumpHook(&g_camera_hook, @ptrFromInt(targets.evaluate.address), @intFromPtr(&cameraEvaluateHook))) return 0;
+    var alpha_hook_installed = false;
+    if (targets.set_entity_dither) |method| {
+        if (method.address != 0) {
+            alpha_hook_installed = installJumpHook(&g_entity_dither_hook, @ptrFromInt(method.address), @intFromPtr(&setEntityDitherHook));
+        }
+    }
+    var sync_hook_installed = false;
+    if (targets.execute_tasks) |method| {
+        if (method.address != 0) {
+            sync_hook_installed = installJumpHook(&g_execute_tasks_hook, @ptrFromInt(method.address), @intFromPtr(&unityExecuteTasksHook));
+        }
+    }
+    if (!sync_hook_installed) {
+        if (targets.sync_exec) |method| {
+            if (method.address != 0) {
+                sync_hook_installed = installJumpHook(&g_sync_exec_hook, @ptrFromInt(method.address), @intFromPtr(&unitySynchronizationExecHook));
+            }
+        }
+    }
 
-    writeExtraSlotTarget();
-    var was_dump_combo_down = altDown() and keyDown(VK_F8);
-    var was_extra_combo_down = altDown() and keyDown(VK_F9);
+    showToast(if (alpha_hook_installed) "Uncensor: ON" else "Legacy uncensor: ON");
     var was_combo_down = altDown() and keyDown(VK_F12);
-    var direct_scan_elapsed: DWORD = 0;
     var toast_elapsed: DWORD = 0;
     while (true) {
         Sleep(POLL);
-        direct_scan_elapsed +%= POLL;
         toast_elapsed +%= POLL;
-        if (hotkeyWindowActive() and direct_scan_elapsed >= 100) {
-            direct_scan_elapsed = 0;
-            scanAndHideEndminMask();
-        }
         if (toast_elapsed >= 50) {
             toast_elapsed = 0;
             if (g_toast_ms_remaining > 50) {
@@ -958,27 +776,6 @@ fn patchThread(_: ?*anyopaque) callconv(.winapi) DWORD {
             }
             drawToast();
         }
-
-        const dump_combo_down = altDown() and keyDown(VK_F8);
-        if (hotkeyWindowActive() and dump_combo_down and !was_dump_combo_down) {
-            dumpAllRenderers();
-            scanAndHideEndminMask();
-            writeDebugStatus();
-            showToast("Renderer dump written");
-        }
-        was_dump_combo_down = dump_combo_down;
-
-        const extra_combo_down = altDown() and keyDown(VK_F9);
-        if (hotkeyWindowActive() and extra_combo_down and !was_extra_combo_down) {
-            const next = (@atomicLoad(usize, &g_extra_shadow_slot, .acquire) + 1) % EXTRA_SHADOW_TARGETS.len;
-            @atomicStore(usize, &g_extra_shadow_slot, next, .release);
-            writeExtraSlotTarget();
-            const target = if (next < EXTRA_SHADOW_TARGETS.len) EXTRA_SHADOW_TARGETS[next] else "invalid";
-            var buf: [96]u8 = undefined;
-            const text = std.fmt.bufPrint(&buf, "Extra target: {s}", .{target}) catch "Extra target changed";
-            showToast(text);
-        }
-        was_extra_combo_down = extra_combo_down;
 
         const combo_down = altDown() and keyDown(VK_F12);
         if (hotkeyWindowActive() and combo_down and !was_combo_down) {
