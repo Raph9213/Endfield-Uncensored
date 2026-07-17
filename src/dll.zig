@@ -14,6 +14,7 @@ const HDC = *opaque {};
 const HBRUSH = *opaque {};
 const HGDIOBJ = *opaque {};
 const HMENU = *opaque {};
+const HHOOK = *opaque {};
 const ATOM = u16;
 const UINT = c_uint;
 const WPARAM = usize;
@@ -25,12 +26,35 @@ const MEM_COMMIT: DWORD = 0x00001000;
 const MEM_RESERVE: DWORD = 0x00002000;
 const PAGE_EXECUTE_READWRITE: DWORD = 0x40;
 const VK_MENU: c_int = 0x12;
+const VK_CONTROL: c_int = 0x11;
+const VK_SHIFT: c_int = 0x10;
+const VK_SPACE: c_int = 0x20;
+const VK_PRIOR: c_int = 0x21;
+const VK_NEXT: c_int = 0x22;
+const VK_LEFT: c_int = 0x25;
+const VK_UP: c_int = 0x26;
+const VK_RIGHT: c_int = 0x27;
+const VK_DOWN: c_int = 0x28;
+const VK_A: c_int = 0x41;
+const VK_D: c_int = 0x44;
+const VK_Q: c_int = 0x51;
+const VK_S: c_int = 0x53;
+const VK_W: c_int = 0x57;
+const VK_Z: c_int = 0x5A;
+const VK_F11: c_int = 0x7A;
 const VK_F12: c_int = 0x7B;
+const VK_ADD: c_int = 0x6B;
+const VK_SUBTRACT: c_int = 0x6D;
 const VK_LMENU: c_int = 0xA4;
 const VK_RMENU: c_int = 0xA5;
 const KEY_DOWN_MASK: u16 = 0x8000;
 const POLL: DWORD = 25;
 const MASK_SCAN_IDLE_INTERVAL_MS: DWORD = 250;
+const FREECAM_DEFAULT_SPEED: f32 = 5.0;
+const FREECAM_MIN_SPEED: f32 = 0.25;
+const FREECAM_MAX_SPEED: f32 = 100.0;
+const MH_OK: c_int = 0;
+const MH_ERROR_ALREADY_INITIALIZED: c_int = 1;
 const JUMP_SIZE: usize = 12;
 const MAX_STOLEN_BYTES: usize = 32;
 const WS_POPUP: DWORD = 0x80000000;
@@ -48,7 +72,9 @@ const HWND_TOPMOST: HWND = @ptrFromInt(@as(usize, @bitCast(@as(isize, -1))));
 const LWA_ALPHA: DWORD = 0x00000002;
 const TRANSPARENT: c_int = 1;
 const WM_DESTROY: UINT = 0x0002;
+const WM_MOUSEWHEEL: UINT = 0x020A;
 const PM_REMOVE: UINT = 0x0001;
+const WH_MOUSE: c_int = 7;
 
 const RECT = extern struct {
     left: c_long,
@@ -71,7 +97,16 @@ const MSG = extern struct {
     pt: POINT,
 };
 
+const MOUSEHOOKSTRUCTEX = extern struct {
+    pt: POINT,
+    hwnd: ?HWND,
+    wHitTestCode: UINT,
+    dwExtraInfo: usize,
+    mouseData: DWORD,
+};
+
 const WNDPROC = *const fn (HWND, UINT, WPARAM, LPARAM) callconv(.winapi) LRESULT;
+const HOOKPROC = *const fn (c_int, WPARAM, LPARAM) callconv(.winapi) LRESULT;
 
 const WNDCLASSEXA = extern struct {
     cbSize: UINT,
@@ -129,6 +164,11 @@ extern "user32" fn GetAsyncKeyState(vKey: c_int) callconv(.winapi) c_short;
 extern "user32" fn GetForegroundWindow() callconv(.winapi) ?HWND;
 extern "user32" fn GetWindowThreadProcessId(hwnd: HWND, lpdw_process_id: ?*DWORD) callconv(.winapi) DWORD;
 extern "user32" fn IsIconic(hwnd: HWND) callconv(.winapi) BOOL;
+extern "user32" fn SetWindowsHookExA(idHook: c_int, lpfn: HOOKPROC, hmod: ?HINSTANCE, dwThreadId: DWORD) callconv(.winapi) ?HHOOK;
+extern "user32" fn CallNextHookEx(hhk: ?HHOOK, nCode: c_int, wParam: WPARAM, lParam: LPARAM) callconv(.winapi) LRESULT;
+extern fn MH_Initialize() callconv(.c) c_int;
+extern fn MH_CreateHook(pTarget: ?*anyopaque, pDetour: ?*anyopaque, ppOriginal: *?*anyopaque) callconv(.c) c_int;
+extern fn MH_EnableHook(pTarget: ?*anyopaque) callconv(.c) c_int;
 
 const Il2CppDomainGetFn = *const fn () callconv(.c) ?*anyopaque;
 const Il2CppThreadAttachFn = *const fn (?*anyopaque) callconv(.c) ?*anyopaque;
@@ -141,9 +181,11 @@ const Il2CppTypeGetObjectFn = *const fn (?*anyopaque) callconv(.c) ?*anyopaque;
 const Il2CppRuntimeInvokeFn = *const fn (?*Il2CppMethodInfo, ?*anyopaque, ?[*]?*anyopaque, ?*?*anyopaque) callconv(.c) ?*anyopaque;
 const Il2CppStringCharsFn = *const fn (?*anyopaque) callconv(.c) ?[*]const u16;
 const Il2CppStringLengthFn = *const fn (?*anyopaque) callconv(.c) c_int;
+const Il2CppObjectUnboxFn = *const fn (?*anyopaque) callconv(.c) ?*anyopaque;
 const InstanceVoidMethod = *const fn (?*anyopaque, ?*Il2CppMethodInfo) callconv(.c) void;
 const StaticVoidMethod = *const fn (?*Il2CppMethodInfo) callconv(.c) void;
 const SetEntityDitherMethod = *const fn (?*anyopaque, f32, i32, ?*Il2CppMethodInfo) callconv(.c) void;
+const BrainPushStateMethod = *const fn (?*anyopaque, ?*anyopaque, ?*Il2CppMethodInfo) callconv(.c) void;
 
 const Il2CppMethodInfo = extern struct {
     address: usize,
@@ -156,6 +198,7 @@ const PatchTargets = struct {
     execute_tasks: ?*Il2CppMethodInfo,
     sync_exec: ?*Il2CppMethodInfo,
     mask: MaskPatchTargets,
+    free_camera: ?FreeCameraTargets,
 };
 
 const Hook = struct {
@@ -182,6 +225,32 @@ const MaskPatchTargets = struct {
     mesh_get_name: *Il2CppMethodInfo,
 };
 
+const FreeCameraTargets = struct {
+    runtime_invoke: Il2CppRuntimeInvokeFn,
+    object_unbox: Il2CppObjectUnboxFn,
+    component_get_transform: *Il2CppMethodInfo,
+    brain_push_state: ?*Il2CppMethodInfo,
+    brain_get_output_camera: ?*Il2CppMethodInfo,
+    camera_get_type: *Il2CppMethodInfo,
+    camera_get_target_texture: *Il2CppMethodInfo,
+    transform_get_position: *Il2CppMethodInfo,
+    transform_set_position: *Il2CppMethodInfo,
+    transform_get_euler_angles: *Il2CppMethodInfo,
+    transform_set_euler_angles: *Il2CppMethodInfo,
+    input_get_mouse_scroll_delta: *Il2CppMethodInfo,
+};
+
+const Vector2 = extern struct {
+    x: f32,
+    y: f32,
+};
+
+const Vector3 = extern struct {
+    x: f32,
+    y: f32,
+    z: f32,
+};
+
 const Il2CppArray = extern struct {
     klass: ?*anyopaque,
     monitor: ?*anyopaque,
@@ -193,11 +262,27 @@ var g_enabled = true;
 var g_scan_in_progress = false;
 var g_force_clear_method: ?*Il2CppMethodInfo = null;
 var g_mask_targets: ?MaskPatchTargets = null;
+var g_free_camera_targets: ?FreeCameraTargets = null;
 var g_camera_hook = Hook{};
+var g_brain_push_hook = Hook{};
 var g_entity_dither_hook = Hook{};
 var g_execute_tasks_hook = Hook{};
 var g_sync_exec_hook = Hook{};
 var g_last_mask_scan_tick: u64 = 0;
+var g_freecam_enabled = false;
+var g_freecam_linked_controls = false;
+var g_freecam_reinitialize = true;
+var g_freecam_initialized = false;
+var g_freecam_position = Vector3{ .x = 0, .y = 0, .z = 0 };
+var g_freecam_pitch: f32 = 0;
+var g_freecam_yaw: f32 = 0;
+var g_freecam_speed: f32 = FREECAM_DEFAULT_SPEED;
+var g_freecam_last_tick: u64 = 0;
+var g_freecam_brain_hook_installed = false;
+var g_mouse_input_hook: ?HHOOK = null;
+var g_freecam_wheel_steps: i32 = 0;
+var g_speed_up_was_down = false;
+var g_speed_down_was_down = false;
 var g_toast_window: ?HWND = null;
 var g_toast_class_registered = false;
 var g_toast_ms_remaining: DWORD = 0;
@@ -229,6 +314,27 @@ fn hotkeyWindowActive() bool {
     var process_id: DWORD = 0;
     _ = GetWindowThreadProcessId(window, &process_id);
     return process_id == GetCurrentProcessId();
+}
+
+fn gameThreadMouseHook(ncode: c_int, wparam: WPARAM, lparam: LPARAM) callconv(.winapi) LRESULT {
+    if (ncode >= 0 and wparam == WM_MOUSEWHEEL and
+        @atomicLoad(bool, &g_freecam_enabled, .acquire) and hotkeyWindowActive())
+    {
+        const event: *const MOUSEHOOKSTRUCTEX = @ptrFromInt(@as(usize, @bitCast(lparam)));
+        const wheel_delta: i16 = @bitCast(@as(u16, @truncate(event.mouseData >> 16)));
+        const step: i32 = if (wheel_delta > 0) 1 else if (wheel_delta < 0) -1 else 0;
+        if (step != 0) _ = @atomicRmw(i32, &g_freecam_wheel_steps, .Add, step, .acq_rel);
+    }
+    return CallNextHookEx(g_mouse_input_hook, ncode, wparam, lparam);
+}
+
+fn ensureGameThreadMouseHook() void {
+    if (g_mouse_input_hook != null) return;
+    const window = GetForegroundWindow() orelse return;
+    var process_id: DWORD = 0;
+    const thread_id = GetWindowThreadProcessId(window, &process_id);
+    if (thread_id == 0 or process_id != GetCurrentProcessId()) return;
+    g_mouse_input_hook = SetWindowsHookExA(WH_MOUSE, &gameThreadMouseHook, null, thread_id);
 }
 
 fn toastWndProc(hwnd: HWND, msg: UINT, wparam: WPARAM, lparam: LPARAM) callconv(.winapi) LRESULT {
@@ -353,10 +459,140 @@ fn il2cppArrayElement(array_object: ?*anyopaque, index: usize) ?*anyopaque {
 }
 
 fn invoke(targets: *const MaskPatchTargets, method: *Il2CppMethodInfo, instance: ?*anyopaque, params: ?[*]?*anyopaque) ?*anyopaque {
+    return invokeMethod(targets.runtime_invoke, method, instance, params);
+}
+
+fn invokeMethod(runtime_invoke: Il2CppRuntimeInvokeFn, method: *Il2CppMethodInfo, instance: ?*anyopaque, params: ?[*]?*anyopaque) ?*anyopaque {
     var exception: ?*anyopaque = null;
-    const result = targets.runtime_invoke(method, instance, params, &exception);
+    const result = runtime_invoke(method, instance, params, &exception);
     if (exception != null) return null;
     return result;
+}
+
+fn invokeMethodSucceeded(runtime_invoke: Il2CppRuntimeInvokeFn, method: *Il2CppMethodInfo, instance: ?*anyopaque, params: ?[*]?*anyopaque) bool {
+    var exception: ?*anyopaque = null;
+    _ = runtime_invoke(method, instance, params, &exception);
+    return exception == null;
+}
+
+fn angleDelta(current: f32, previous: f32) f32 {
+    var delta = current - previous;
+    while (delta > 180.0) delta -= 360.0;
+    while (delta < -180.0) delta += 360.0;
+    return delta;
+}
+
+fn isMainGameplayCamera(targets: *const FreeCameraTargets, camera: ?*anyopaque) bool {
+    const camera_type = unboxValue(i32, targets, freeCameraInvoke(targets, targets.camera_get_type, camera, null)) orelse return false;
+    if (camera_type != 1) return false;
+    if (freeCameraInvoke(targets, targets.camera_get_target_texture, camera, null) != null) return false;
+
+    if (g_mask_targets) |mask_value| {
+        const mask = &mask_value;
+        const name = invoke(mask, mask.object_get_name, camera, null) orelse return false;
+        return stringContains(mask, name, "MainCamera");
+    }
+    return false;
+}
+
+fn unboxValue(comptime T: type, targets: *const FreeCameraTargets, boxed: ?*anyopaque) ?T {
+    const value = targets.object_unbox(boxed) orelse return null;
+    return @as(*align(1) const T, @ptrCast(value)).*;
+}
+
+fn freeCameraInvoke(targets: *const FreeCameraTargets, method: *Il2CppMethodInfo, instance: ?*anyopaque, params: ?[*]?*anyopaque) ?*anyopaque {
+    return invokeMethod(targets.runtime_invoke, method, instance, params);
+}
+
+fn normalizePitch(value: f32) f32 {
+    var result = value;
+    while (result > 180.0) result -= 360.0;
+    while (result < -180.0) result += 360.0;
+    return std.math.clamp(result, -89.0, 89.0);
+}
+
+fn updateFreeCameraTransform(transform: ?*anyopaque) void {
+    if (!@atomicLoad(bool, &g_freecam_enabled, .acquire)) {
+        g_freecam_initialized = false;
+        return;
+    }
+
+    const targets = &(g_free_camera_targets orelse return);
+    if (transform == null) return;
+    const should_initialize = @atomicRmw(bool, &g_freecam_reinitialize, .Xchg, false, .acq_rel) or !g_freecam_initialized;
+    if (should_initialize) {
+        g_freecam_position = unboxValue(Vector3, targets, freeCameraInvoke(targets, targets.transform_get_position, transform, null)) orelse return;
+        const angles = unboxValue(Vector3, targets, freeCameraInvoke(targets, targets.transform_get_euler_angles, transform, null)) orelse return;
+        g_freecam_pitch = normalizePitch(angles.x);
+        g_freecam_yaw = angles.y;
+        g_freecam_last_tick = GetTickCount64();
+        g_freecam_initialized = true;
+    } else if (unboxValue(Vector3, targets, freeCameraInvoke(targets, targets.transform_get_euler_angles, transform, null))) |game_angles| {
+        const game_pitch = normalizePitch(game_angles.x);
+        g_freecam_yaw += angleDelta(game_angles.y, g_freecam_yaw);
+        g_freecam_pitch = std.math.clamp(g_freecam_pitch + angleDelta(game_pitch, g_freecam_pitch), -89.0, 89.0);
+    }
+
+    const now = GetTickCount64();
+    const elapsed_ms = @min(now -% g_freecam_last_tick, 50);
+    g_freecam_last_tick = now;
+    const delta_time = @as(f32, @floatFromInt(elapsed_ms)) / 1000.0;
+
+    const speed_up_down = keyDown(VK_ADD);
+    const speed_down_down = keyDown(VK_SUBTRACT);
+    if (speed_up_down and !g_speed_up_was_down) _ = @atomicRmw(i32, &g_freecam_wheel_steps, .Add, 1, .acq_rel);
+    if (speed_down_down and !g_speed_down_was_down) _ = @atomicRmw(i32, &g_freecam_wheel_steps, .Add, -1, .acq_rel);
+    g_speed_up_was_down = speed_up_down;
+    g_speed_down_was_down = speed_down_down;
+
+    var wheel_steps = @atomicRmw(i32, &g_freecam_wheel_steps, .Xchg, 0, .acq_rel);
+    const speed_changed = wheel_steps != 0;
+    while (wheel_steps > 0) : (wheel_steps -= 1) g_freecam_speed *= 1.25;
+    while (wheel_steps < 0) : (wheel_steps += 1) g_freecam_speed *= 0.8;
+    if (speed_changed) {
+        g_freecam_speed = std.math.clamp(g_freecam_speed, FREECAM_MIN_SPEED, FREECAM_MAX_SPEED);
+    }
+    if (unboxValue(Vector2, targets, freeCameraInvoke(targets, targets.input_get_mouse_scroll_delta, null, null))) |scroll| {
+        if (scroll.y > 0.01) g_freecam_speed *= 1.25;
+        if (scroll.y < -0.01) g_freecam_speed *= 0.8;
+        g_freecam_speed = std.math.clamp(g_freecam_speed, FREECAM_MIN_SPEED, FREECAM_MAX_SPEED);
+    }
+
+    const linked_controls = @atomicLoad(bool, &g_freecam_linked_controls, .acquire);
+    const forward_input: f32 = if (keyDown(VK_UP) or (linked_controls and (keyDown(VK_W) or keyDown(VK_Z)))) 1.0 else if (keyDown(VK_DOWN) or (linked_controls and keyDown(VK_S))) -1.0 else 0.0;
+    const right_input: f32 = if (keyDown(VK_RIGHT) or (linked_controls and keyDown(VK_D))) 1.0 else if (keyDown(VK_LEFT) or (linked_controls and (keyDown(VK_A) or keyDown(VK_Q)))) -1.0 else 0.0;
+    const up_input: f32 = if (keyDown(VK_PRIOR) or (linked_controls and keyDown(VK_SPACE))) 1.0 else if (keyDown(VK_NEXT) or (linked_controls and keyDown(VK_CONTROL))) -1.0 else 0.0;
+
+    const degrees_to_radians: f32 = std.math.pi / 180.0;
+    const yaw_radians = g_freecam_yaw * degrees_to_radians;
+    const pitch_radians = g_freecam_pitch * degrees_to_radians;
+    const sin_yaw = @sin(yaw_radians);
+    const cos_yaw = @cos(yaw_radians);
+    const sin_pitch = @sin(pitch_radians);
+    const cos_pitch = @cos(pitch_radians);
+    var movement = Vector3{
+        .x = forward_input * sin_yaw * cos_pitch + right_input * cos_yaw,
+        .y = -forward_input * sin_pitch + up_input,
+        .z = forward_input * cos_yaw * cos_pitch - right_input * sin_yaw,
+    };
+    const magnitude = @sqrt(movement.x * movement.x + movement.y * movement.y + movement.z * movement.z);
+    if (magnitude > 0.001) {
+        const boost: f32 = if (keyDown(VK_SHIFT)) 3.0 else 1.0;
+        const distance = g_freecam_speed * boost * delta_time / magnitude;
+        movement.x *= distance;
+        movement.y *= distance;
+        movement.z *= distance;
+        g_freecam_position.x += movement.x;
+        g_freecam_position.y += movement.y;
+        g_freecam_position.z += movement.z;
+    }
+
+    var position_arg = g_freecam_position;
+    var position_args = [_]?*anyopaque{@ptrCast(&position_arg)};
+    _ = invokeMethodSucceeded(targets.runtime_invoke, targets.transform_set_position, transform, &position_args);
+    var angle_arg = Vector3{ .x = g_freecam_pitch, .y = g_freecam_yaw, .z = 0 };
+    var angle_args = [_]?*anyopaque{@ptrCast(&angle_arg)};
+    _ = invokeMethodSucceeded(targets.runtime_invoke, targets.transform_set_euler_angles, transform, &angle_args);
 }
 
 fn utf16ContainsAsciiIgnoreCase(chars: [*]const u16, len: usize, needle: []const u8) bool {
@@ -619,6 +855,67 @@ fn installJumpHook(hook: *Hook, target: *u8, replacement_addr: usize) bool {
     return true;
 }
 
+fn installMinHook(hook: *Hook, target: *u8, replacement_addr: usize) bool {
+    const initialize_status = MH_Initialize();
+    if (initialize_status != MH_OK and initialize_status != MH_ERROR_ALREADY_INITIALIZED) return false;
+
+    var original: ?*anyopaque = null;
+    if (MH_CreateHook(target, @ptrFromInt(replacement_addr), &original) != MH_OK) return false;
+    hook.target = target;
+    hook.trampoline = original orelse return false;
+    return MH_EnableHook(target) == MH_OK;
+}
+
+fn resolveFreeCameraTargets(
+    game_assembly: HMODULE,
+    domain: *anyopaque,
+    assembly_open: Il2CppDomainAssemblyOpenFn,
+    assembly_get_image: Il2CppAssemblyGetImageFn,
+    class_from_name: Il2CppClassFromNameFn,
+    method_from_name: Il2CppClassGetMethodFromNameFn,
+    unity_image: *anyopaque,
+    runtime_invoke: Il2CppRuntimeInvokeFn,
+) ?FreeCameraTargets {
+    const object_unbox: Il2CppObjectUnboxFn = @ptrCast(GetProcAddress(game_assembly, "il2cpp_object_unbox") orelse return null);
+
+    const component_class = class_from_name(unity_image, "UnityEngine", "Component") orelse return null;
+    const unity_camera_class = class_from_name(unity_image, "UnityEngine", "Camera") orelse return null;
+    const transform_class = class_from_name(unity_image, "UnityEngine", "Transform") orelse return null;
+    const component_get_transform = method_from_name(component_class, "get_transform", 0) orelse return null;
+    const camera_get_type = method_from_name(unity_camera_class, "get_cameraType", 0) orelse return null;
+    const camera_get_target_texture = method_from_name(unity_camera_class, "get_targetTexture", 0) orelse return null;
+    const transform_get_position = method_from_name(transform_class, "get_position", 0) orelse return null;
+    const transform_set_position = method_from_name(transform_class, "set_position", 1) orelse return null;
+    const transform_get_euler_angles = method_from_name(transform_class, "get_eulerAngles", 0) orelse return null;
+    const transform_set_euler_angles = method_from_name(transform_class, "set_eulerAngles", 1) orelse return null;
+
+    const input_assembly = assembly_open(domain, "UnityEngine.InputLegacyModule.dll") orelse return null;
+    const input_image = assembly_get_image(input_assembly) orelse return null;
+    const input_class = class_from_name(input_image, "UnityEngine", "Input") orelse return null;
+    const input_get_mouse_scroll_delta = method_from_name(input_class, "get_mouseScrollDelta", 0) orelse return null;
+
+    const cinemachine_assembly = assembly_open(domain, "Cinemachine.dll");
+    const cinemachine_image = if (cinemachine_assembly) |value| assembly_get_image(value) else null;
+    const brain_class = if (cinemachine_image) |value| class_from_name(value, "Cinemachine", "CinemachineBrain") else null;
+    const brain_push_state = if (brain_class) |klass| method_from_name(klass, "PushStateToUnityCamera", 1) else null;
+    const brain_get_output_camera = if (brain_class) |klass| method_from_name(klass, "get_OutputCamera", 0) else null;
+
+    return .{
+        .runtime_invoke = runtime_invoke,
+        .object_unbox = object_unbox,
+        .component_get_transform = component_get_transform,
+        .brain_push_state = brain_push_state,
+        .brain_get_output_camera = brain_get_output_camera,
+        .camera_get_type = camera_get_type,
+        .camera_get_target_texture = camera_get_target_texture,
+        .transform_get_position = transform_get_position,
+        .transform_set_position = transform_set_position,
+        .transform_get_euler_angles = transform_get_euler_angles,
+        .transform_set_euler_angles = transform_set_euler_angles,
+        .input_get_mouse_scroll_delta = input_get_mouse_scroll_delta,
+    };
+}
+
 fn resolvePatchTargets() ?PatchTargets {
     const game_assembly = waitForModule("GameAssembly.dll");
 
@@ -669,6 +966,16 @@ fn resolvePatchTargets() ?PatchTargets {
     const skinned_get_shared_mesh = method_from_name(skinned_class, "get_sharedMesh", 0) orelse return null;
     const mesh_filter_get_shared_mesh = if (mesh_filter_class) |klass| method_from_name(klass, "get_sharedMesh", 0) else null;
     const mesh_get_name = method_from_name(mesh_class, "get_name", 0) orelse return null;
+    const free_camera = resolveFreeCameraTargets(
+        game_assembly,
+        domain,
+        assembly_open,
+        assembly_get_image,
+        class_from_name,
+        method_from_name,
+        unity_image,
+        runtime_invoke,
+    );
 
     if (evaluate.address == 0 or force_clear.address == 0) return null;
     return .{
@@ -693,6 +1000,7 @@ fn resolvePatchTargets() ?PatchTargets {
             .mesh_filter_get_shared_mesh = mesh_filter_get_shared_mesh,
             .mesh_get_name = mesh_get_name,
         },
+        .free_camera = free_camera,
     };
 }
 
@@ -710,10 +1018,26 @@ fn cameraEvaluateHook(instance: ?*anyopaque, method_info: ?*Il2CppMethodInfo) ca
     const original: InstanceVoidMethod = @ptrCast(trampoline);
     original(instance, method_info);
 
-    if (!@atomicLoad(bool, &g_enabled, .acquire)) return;
-    const method = g_force_clear_method orelse return;
-    const force_clear: InstanceVoidMethod = @ptrFromInt(method.address);
-    force_clear(instance, method);
+    if (@atomicLoad(bool, &g_enabled, .acquire)) {
+        if (g_force_clear_method) |method| {
+            const force_clear: InstanceVoidMethod = @ptrFromInt(method.address);
+            force_clear(instance, method);
+        }
+    }
+}
+
+fn brainPushStateHook(instance: ?*anyopaque, state: ?*anyopaque, method_info: ?*Il2CppMethodInfo) callconv(.c) void {
+    const trampoline = g_brain_push_hook.trampoline orelse return;
+    const original: BrainPushStateMethod = @ptrCast(trampoline);
+    original(instance, state, method_info);
+
+    if (!@atomicLoad(bool, &g_freecam_enabled, .acquire)) return;
+    const targets = &(g_free_camera_targets orelse return);
+    const get_output_camera = targets.brain_get_output_camera orelse return;
+    const camera = freeCameraInvoke(targets, get_output_camera, instance, null) orelse return;
+    if (!isMainGameplayCamera(targets, camera)) return;
+    const transform = freeCameraInvoke(targets, targets.component_get_transform, camera, null) orelse return;
+    updateFreeCameraTransform(transform);
 }
 
 fn setEntityDitherHook(entity: ?*anyopaque, alpha: f32, source: i32, method_info: ?*Il2CppMethodInfo) callconv(.c) void {
@@ -740,7 +1064,19 @@ fn patchThread(_: ?*anyopaque) callconv(.winapi) DWORD {
     const targets = resolvePatchTargets() orelse return 0;
     g_force_clear_method = targets.force_clear;
     g_mask_targets = targets.mask;
+    g_free_camera_targets = targets.free_camera;
     if (!installJumpHook(&g_camera_hook, @ptrFromInt(targets.evaluate.address), @intFromPtr(&cameraEvaluateHook))) return 0;
+    if (targets.free_camera) |free_camera| {
+        if (free_camera.brain_push_state) |method| {
+            if (method.address != 0 and free_camera.brain_get_output_camera != null) {
+                g_freecam_brain_hook_installed = installMinHook(
+                    &g_brain_push_hook,
+                    @ptrFromInt(method.address),
+                    @intFromPtr(&brainPushStateHook),
+                );
+            }
+        }
+    }
     var alpha_hook_installed = false;
     if (targets.set_entity_dither) |method| {
         if (method.address != 0) {
@@ -763,9 +1099,13 @@ fn patchThread(_: ?*anyopaque) callconv(.winapi) DWORD {
 
     showToast(if (alpha_hook_installed) "Uncensor: ON" else "Legacy uncensor: ON");
     var was_combo_down = altDown() and keyDown(VK_F12);
+    var was_freecam_down = !altDown() and keyDown(VK_F12);
+    var was_linked_controls_down = keyDown(VK_F11);
     var toast_elapsed: DWORD = 0;
     while (true) {
         Sleep(POLL);
+        pumpToastMessages();
+        ensureGameThreadMouseHook();
         toast_elapsed +%= POLL;
         if (toast_elapsed >= 50) {
             toast_elapsed = 0;
@@ -785,6 +1125,33 @@ fn patchThread(_: ?*anyopaque) callconv(.winapi) DWORD {
             showToast(if (next_enabled) "Uncensor: ON" else "Uncensor: OFF");
         }
         was_combo_down = combo_down;
+
+        const freecam_down = !altDown() and keyDown(VK_F12);
+        if (hotkeyWindowActive() and freecam_down and !was_freecam_down) {
+            if (!g_freecam_brain_hook_installed) {
+                showToast("Free camera unavailable");
+            } else {
+                const enabled = @atomicLoad(bool, &g_freecam_enabled, .acquire);
+                const next_enabled = !enabled;
+                @atomicStore(bool, &g_freecam_reinitialize, true, .release);
+                @atomicStore(i32, &g_freecam_wheel_steps, 0, .release);
+                @atomicStore(bool, &g_freecam_enabled, next_enabled, .release);
+                showToast(if (next_enabled) "Free camera: ON" else "Free camera: OFF");
+            }
+        }
+        was_freecam_down = freecam_down;
+
+        const linked_controls_down = keyDown(VK_F11);
+        if (hotkeyWindowActive() and
+            @atomicLoad(bool, &g_freecam_enabled, .acquire) and
+            linked_controls_down and !was_linked_controls_down)
+        {
+            const linked = @atomicLoad(bool, &g_freecam_linked_controls, .acquire);
+            const next_linked = !linked;
+            @atomicStore(bool, &g_freecam_linked_controls, next_linked, .release);
+            showToast(if (next_linked) "Freecam controls: LINKED" else "Freecam controls: SEPARATE");
+        }
+        was_linked_controls_down = linked_controls_down;
     }
 
     return 0;

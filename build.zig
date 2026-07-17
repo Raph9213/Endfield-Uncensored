@@ -381,6 +381,17 @@ pub fn build(b: *std.Build) void {
             .optimize = optimize,
         }),
     });
+    dll.root_module.link_libc = true;
+    dll.root_module.addIncludePath(b.path("third_party/minhook/include"));
+    dll.root_module.addCSourceFiles(.{
+        .files = &.{
+            "third_party/minhook/src/buffer.c",
+            "third_party/minhook/src/hook.c",
+            "third_party/minhook/src/trampoline.c",
+            "third_party/minhook/src/hde/hde64.c",
+        },
+        .flags = &.{},
+    });
 
     if (dll_only) {
         const dll_rc = addGeneratedVersionResource(
