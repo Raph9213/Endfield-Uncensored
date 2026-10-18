@@ -29,6 +29,7 @@ pub const InjectError = error{
     RemoteThreadWaitTimedOut,
     GetRemoteThreadExitCodeFailed,
     LoadLibraryRemoteFailed,
+    PatchInitializationTimedOut,
 };
 
 pub const LaunchError = error{
@@ -376,6 +377,8 @@ fn scanKnownPaths(io: std.Io, allocator: std.mem.Allocator, candidates: *std.Arr
     const parents = [_][]const u8{
         "Program Files\\GRYPHLINK\\games",
         "GRYPHLINK\\games",
+        "Program Files (x86)\\Steam\\steamapps\\common",
+        "SteamLibrary\\steamapps\\common",
     };
     const folders = [_][]const u8{
         "Arknights Endfield",
@@ -573,6 +576,7 @@ pub fn deleteTempDll(allocator: std.mem.Allocator, temp_dll_path: []const u8) vo
 
 pub fn injectDll(pid: u32, dll_path: []const u8) InjectError!void {
     if (pid == 0) return error.InvalidPid;
+    if (@import("runtime.zig").isLoaded(pid)) return;
 
     var wide_path_buf: [max_path_bytes]u16 = undefined;
     const dll_path_w = c.wtf8ToWtf16LeZ(dll_path, &wide_path_buf) catch return error.BadDllPath;
@@ -612,6 +616,11 @@ pub fn injectDll(pid: u32, dll_path: []const u8) InjectError!void {
     var exit_code: c.DWORD = 0;
     if (c.GetExitCodeThread(thread, &exit_code) == c.FALSE) return error.GetRemoteThreadExitCodeFailed;
     if (exit_code == 0 or exit_code == c.STILL_ACTIVE) return error.LoadLibraryRemoteFailed;
+    const started = c.GetTickCount64();
+    while (!@import("runtime.zig").isLoaded(pid)) {
+        if (c.GetTickCount64() - started >= 30_000 or !isProcessAlive(pid)) return error.PatchInitializationTimedOut;
+        c.Sleep(100);
+    }
 }
 
 pub fn launchGameWithArgs(game_exe_path: [:0]const u16, launch_args: ?[]const u8) LaunchError!void {

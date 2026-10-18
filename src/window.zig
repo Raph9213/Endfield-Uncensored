@@ -295,7 +295,6 @@ const LoaderWorkerState = struct {
     }
 };
 
-
 const PostInjectBehavior = enum {
     close,
     minimize,
@@ -3463,6 +3462,15 @@ fn runGUI(config: cli.LaunchConfig) !u8 {
 
 pub fn main(init: std.process.Init.Minimal) void {
     g_environ = init.environ;
+    const steam_result = @import("steam.zig").runIfRequested(allocator, init.args, embedded_dll) catch |err| {
+        @import("runtime.zig").log("Loader failed: {s}", .{@errorName(err)});
+        var buffer: [512]u8 = undefined;
+        const message = std.fmt.bufPrint(&buffer, "Mod loading failed: {s}. If access was denied, run EFU as administrator.", .{@errorName(err)}) catch "Mod loading failed.";
+        cli.showArgumentError(message);
+        std.process.exit(1);
+    };
+    if (steam_result) |code| std.process.exit(code);
+
     const config = cli.parseLaunchConfig(allocator, init.environ, init.args) catch |err| {
         switch (err) {
             error.OutOfMemory => cli.showArgumentError(strings.cli.parse_oom),

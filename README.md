@@ -1,5 +1,33 @@
 # Endfield Uncensored
 
+## Personal fork: Endfield 1.6 / Steam
+
+This branch combines upstream 5.1.1's `_ProcessDitherByPitch` fix with Endministrator mask removal and optional free-camera controls. The existing bundled MinHook library handles all runtime hooks.
+
+For automatic loading, put `EFU.exe` in a permanent folder and set Steam > Endfield > Properties > General > Launch Options to:
+
+```text
+"C:\Dev\Endfield\release\EFU.exe" --steam %command%
+```
+
+Replace the path if you install EFU elsewhere. Choose the normal game launch or DirectX 11 in Steam; EFU forwards Steam's command and flags unchanged. Windows may request administrator permission because Endfield requires it. No EFU launcher appears; EFU exits when the runtime hook is ready. A brief in-game notification confirms loading when the game window is visible. Steam continues tracking the game.
+
+Start the game through Steam from a closed state. Attaching after the game has initialized can be denied by the game; close it and relaunch through Steam instead. `EFU.exe --attach` is available for troubleshooting, and refuses to start a second game. Errors stay visible. Startup and hook diagnostics are appended to `%TEMP%\EFU-debug.log`; no game account data is logged. A loaded marker prevents repeated injection into the same process.
+
+Controls preserved from this fork:
+
+- **Alt+F10:** toggle transparency removal.
+- **F10:** toggle free camera (off by default).
+- **Arrow keys / Page Up / Page Down:** move the free camera.
+- **F11:** switch linked movement controls; linked mode also accepts WASD/ZQSD, Space and Ctrl.
+- **Mouse wheel or numpad +/-:** adjust camera speed; Shift boosts movement.
+
+Mask removal runs on the game thread. Free camera availability depends on the game exposing the Cinemachine methods; the log reports which hooks installed.
+
+Build with Zig 0.16.0 using `zig build`. Run the focused command-forwarding and runtime-marker tests with `zig test src/steam.zig`.
+
+---
+
 Endfield Uncensored is a standalone Windows loader and runtime patch for *Arknights: Endfield* that removes the transparency-based censorship filter.
 
 ![Version](https://img.shields.io/badge/version-5.1.1-blue)
@@ -13,7 +41,7 @@ Endfield Uncensored is a standalone Windows loader and runtime patch for *Arknig
 - Interactive CLI mode and silent one-shot mode
 - Launch support for the normal game path, DX11 mode, and optional EFMI / XXMI handoff
 - GUI EFMI support when EFMI / XXMI is detected, with an attached EFMI launch toggle
-- Alt+F12 runtime toggle for the replacement dither patch, limited to the active game window
+- Alt+F10 runtime toggle for the replacement dither patch, limited to the active game window
 - Automatic game path detection from `Player.log` / GRYPHLINK data and common install paths
 - Can inject after launching from EFU or after you start the game elsewhere
 - Post-launch behavior toggle to minimize or stay open, then return to ready state after the game closes
@@ -58,9 +86,9 @@ If you keep EFU open, it returns to a ready state after the game closes so you c
 
 ### Runtime Toggle
 
-EFU includes an Alt+F12 in-game toggle.
+EFU includes an Alt+F10 in-game toggle.
 
-- Press `Alt+F12` while the game window is active to toggle the replacement dither patch
+- Press `Alt+F10` while the game window is active to toggle the replacement dither patch
 - The hotkey is limited to the active game window so it should not fire globally while using other apps
 
 ---

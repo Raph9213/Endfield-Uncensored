@@ -93,6 +93,7 @@ pub fn describeTempDllError(err: anyerror) []const u8 {
 pub fn describeInjectError(err: anyerror) []const u8 {
     return switch (err) {
         error.InvalidPid => inject_invalid_pid,
+        error.PatchInitializationTimedOut => "The DLL loaded, but the Endfield 1.6 hook did not initialize. Restart the game before retrying.",
         error.BadDllPath => inject_bad_dll_path,
         error.OpenProcessFailed => inject_open_process_failed,
         error.AllocateRemoteMemoryFailed => inject_allocate_remote_memory_failed,

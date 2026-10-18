@@ -1,6 +1,7 @@
 // Runtime patch DLL
 const std = @import("std");
 const windows = std.os.windows;
+const runtime = @import("runtime.zig");
 
 const HMODULE = windows.HMODULE;
 const HINSTANCE = windows.HINSTANCE;
@@ -22,9 +23,6 @@ const LPARAM = isize;
 const LRESULT = isize;
 
 const DLL_PROCESS_ATTACH: DWORD = 1;
-const MEM_COMMIT: DWORD = 0x00001000;
-const MEM_RESERVE: DWORD = 0x00002000;
-const PAGE_EXECUTE_READWRITE: DWORD = 0x40;
 const VK_MENU: c_int = 0x12;
 const VK_CONTROL: c_int = 0x11;
 const VK_SHIFT: c_int = 0x10;
@@ -42,7 +40,7 @@ const VK_S: c_int = 0x53;
 const VK_W: c_int = 0x57;
 const VK_Z: c_int = 0x5A;
 const VK_F11: c_int = 0x7A;
-const VK_F12: c_int = 0x7B;
+const VK_F10: c_int = 0x79;
 const VK_ADD: c_int = 0x6B;
 const VK_SUBTRACT: c_int = 0x6D;
 const VK_LMENU: c_int = 0xA4;
@@ -125,11 +123,7 @@ extern "kernel32" fn GetModuleHandleA(lpModuleName: ?[*:0]const u8) callconv(.wi
 extern "kernel32" fn GetProcAddress(hModule: HMODULE, lpProcName: [*:0]const u8) callconv(.winapi) ?*anyopaque;
 extern "kernel32" fn Sleep(dwMilliseconds: DWORD) callconv(.winapi) void;
 extern "kernel32" fn GetTickCount64() callconv(.winapi) u64;
-extern "kernel32" fn GetCurrentProcess() callconv(.winapi) HANDLE;
 extern "kernel32" fn GetCurrentProcessId() callconv(.winapi) DWORD;
-extern "kernel32" fn FlushInstructionCache(hProcess: HANDLE, lpBaseAddress: ?*const anyopaque, dwSize: SIZE_T) callconv(.winapi) BOOL;
-extern "kernel32" fn VirtualAlloc(lpAddress: ?LPVOID, dwSize: SIZE_T, flAllocationType: DWORD, flProtect: DWORD) callconv(.winapi) ?LPVOID;
-extern "kernel32" fn VirtualProtect(lpAddress: LPVOID, dwSize: SIZE_T, flNewProtect: DWORD, lpflOldProtect: *DWORD) callconv(.winapi) BOOL;
 extern "kernel32" fn CloseHandle(hObject: HANDLE) callconv(.winapi) BOOL;
 extern "kernel32" fn CreateThread(
     lpThreadAttributes: ?*anyopaque,
@@ -414,6 +408,7 @@ fn showToast(text: []const u8) void {
     @memcpy(g_toast_text[0..n], text[0..n]);
     g_toast_text_len = n;
     g_toast_ms_remaining = 1600;
+    runtime.log("{s}", .{text});
     drawToast();
 }
 
@@ -709,7 +704,11 @@ fn installMinHook(hook: *Hook, target: *u8, replacement_addr: usize) bool {
     if (initialize_status != MH_OK and initialize_status != MH_ERROR_ALREADY_INITIALIZED) return false;
 
     var original: ?*anyopaque = null;
-    if (MH_CreateHook(target, @ptrFromInt(replacement_addr), &original) != MH_OK) return false;
+    const status = MH_CreateHook(target, @ptrFromInt(replacement_addr), &original);
+    if (status != MH_OK) {
+        runtime.log("MinHook create failed: status={d} target=0x{x}", .{ status, @intFromPtr(target) });
+        return false;
+    }
     hook.target = target;
     hook.trampoline = original orelse return false;
     return MH_EnableHook(target) == MH_OK;
@@ -910,11 +909,18 @@ fn unitySynchronizationExecHook(instance: ?*anyopaque, method_info: ?*Il2CppMeth
 }
 
 fn patchThread(_: ?*anyopaque) callconv(.winapi) DWORD {
-    const targets = resolvePatchTargets() orelse return 0;
+    runtime.log("Resolving Endfield 1.6 patch targets", .{});
+    const targets = resolvePatchTargets() orelse {
+        runtime.log("Patch target resolution failed", .{});
+        return 0;
+    };
     g_force_clear_method = targets.force_clear;
     g_mask_targets = targets.mask;
     g_free_camera_targets = targets.free_camera;
-    if (!installMinHook(&g_camera_hook, @ptrFromInt(targets.process_pitch.address), @intFromPtr(&cameraPitchHook))) return 0;
+    if (!installMinHook(&g_camera_hook, @ptrFromInt(targets.process_pitch.address), @intFromPtr(&cameraPitchHook))) {
+        runtime.log("Pitch hook installation failed", .{});
+        return 0;
+    }
     if (targets.free_camera) |free_camera| {
         if (free_camera.brain_push_state) |method| {
             if (method.address != 0 and free_camera.brain_get_output_camera != null) {
@@ -947,9 +953,10 @@ fn patchThread(_: ?*anyopaque) callconv(.winapi) DWORD {
     }
 
     showToast(if (alpha_hook_installed) "Mod loaded - Uncensor: ON" else "Mod loaded - Pitch uncensor: ON");
-    @import("runtime.zig").signalLoaded(GetCurrentProcessId());
-    var was_combo_down = altDown() and keyDown(VK_F12);
-    var was_freecam_down = !altDown() and keyDown(VK_F12);
+    runtime.log("Hooks: pitch=true alpha={any} mask_scan={any} free_camera={any}", .{ alpha_hook_installed, sync_hook_installed, g_freecam_brain_hook_installed });
+    runtime.signalLoaded(GetCurrentProcessId());
+    var was_combo_down = altDown() and keyDown(VK_F10);
+    var was_freecam_down = !altDown() and keyDown(VK_F10);
     var was_linked_controls_down = keyDown(VK_F11);
     var toast_elapsed: DWORD = 0;
     while (true) {
@@ -967,7 +974,7 @@ fn patchThread(_: ?*anyopaque) callconv(.winapi) DWORD {
             drawToast();
         }
 
-        const combo_down = altDown() and keyDown(VK_F12);
+        const combo_down = altDown() and keyDown(VK_F10);
         if (hotkeyWindowActive() and combo_down and !was_combo_down) {
             const enabled = @atomicLoad(bool, &g_enabled, .acquire);
             const next_enabled = !enabled;
@@ -976,7 +983,7 @@ fn patchThread(_: ?*anyopaque) callconv(.winapi) DWORD {
         }
         was_combo_down = combo_down;
 
-        const freecam_down = !altDown() and keyDown(VK_F12);
+        const freecam_down = !altDown() and keyDown(VK_F10);
         if (hotkeyWindowActive() and freecam_down and !was_freecam_down) {
             if (!g_freecam_brain_hook_installed) {
                 showToast("Free camera unavailable");
