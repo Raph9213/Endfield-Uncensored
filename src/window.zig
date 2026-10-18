@@ -295,7 +295,6 @@ const LoaderWorkerState = struct {
     }
 };
 
-const BoolOverride = cli.BoolOverride;
 
 const PostInjectBehavior = enum {
     close,
@@ -349,7 +348,8 @@ const LogoBounds = struct {
 var g_hwnd: ?c.HWND = null;
 var g_running = true;
 var g_window_opacity: f32 = 0.0;
-var g_wine_mode = false;
+var g_rounded_corners = true;
+var g_window_animations = true;
 var g_allow_minimize = true;
 var g_startup_target_pid: u32 = 0;
 
@@ -400,6 +400,7 @@ var g_efmi_detected_launcher_path: ?[]u8 = null;
 var g_minimized_by_toggle = false;
 var g_stayed_open_by_toggle = false;
 var g_game_exe_path: ?[:0]u16 = null;
+var g_game_scan: loader.GameScan = .{};
 var g_game_exe_override_path: ?[]const u8 = null;
 var g_environ: std.process.Environ = .empty;
 var g_launch_btn_enabled = false;
@@ -544,9 +545,10 @@ fn setUpdateAvailable(version: update_checker.VersionNumber) void {
     g_update_version = version;
 }
 
-fn drainUpdateCheckResult() void {
-    const result = takeUpdateCheckResult() orelse return;
+fn drainUpdateCheckResult() bool {
+    const result = takeUpdateCheckResult() orelse return false;
     if (result.available) setUpdateAvailable(result.version);
+    return result.available;
 }
 
 fn darkerEfmiShadowColor(color: ByteVec4) ByteVec4 {
@@ -579,24 +581,35 @@ fn fromByteGUIRect(rect: bgc.RECT) c.RECT {
     };
 }
 
+const UiFeatures = struct {
+    rounded_corners: bool,
+    window_animations: bool,
+    allow_minimize: bool,
+};
+
 fn isRunningUnderWine() bool {
     const ntdll = c.GetModuleHandleA("ntdll.dll") orelse return false;
     return c.GetProcAddress(ntdll, "wine_get_version") != null;
 }
 
-fn resolveWineMode(config: cli.LaunchConfig) bool {
-    return switch (config.wine_mode_override) {
-        .auto => isRunningUnderWine(),
-        .on => true,
-        .off => false,
-    };
+fn defaultUiFeatures() UiFeatures {
+    if (!isRunningUnderWine()) return .{ .rounded_corners = true, .window_animations = true, .allow_minimize = true };
+    return .{ .rounded_corners = false, .window_animations = true, .allow_minimize = true };
 }
 
-fn resolveAllowMinimize(config: cli.LaunchConfig, wine_mode: bool) bool {
-    return switch (config.allow_minimize_override) {
-        .auto => !wine_mode,
-        .on => true,
-        .off => false,
+fn resolveBoolOverride(default_value: bool, override: ?cli.BoolOverride) bool {
+    return if (override) |value| switch (value) {
+        .value => |set_value| set_value,
+        .toggle => !default_value,
+    } else default_value;
+}
+
+fn resolveUiFeatures(config: cli.LaunchConfig) UiFeatures {
+    const defaults = defaultUiFeatures();
+    return .{
+        .rounded_corners = resolveBoolOverride(defaults.rounded_corners, config.rounded_corners_override),
+        .window_animations = resolveBoolOverride(defaults.window_animations, config.window_animations_override),
+        .allow_minimize = resolveBoolOverride(defaults.allow_minimize, config.allow_minimize_override),
     };
 }
 
@@ -796,6 +809,12 @@ fn debugAutoscrollCallbacks() bytegui.DebugAutoscrollCallbacks {
     };
 }
 
+fn appendDetectionReport(config: cli.LaunchConfig) void {
+    var report = cli.buildDetectionReport(allocator, g_environ, config, .gui) catch return;
+    defer report.deinit(allocator);
+    for (report.lines.items) |line| appendStatus("{s}", .{line});
+}
+
 fn enterDebugAutoscrollMode() void {
     if (g_game_exe_path) |path| {
         allocator.free(path);
@@ -872,7 +891,7 @@ fn takeLoaderEvents() std.ArrayListUnmanaged(LoaderUiEvent) {
     return pending;
 }
 
-fn drainLoaderEvents() void {
+fn drainLoaderEvents() bool {
     var pending = takeLoaderEvents();
     defer pending.deinit(allocator);
 
@@ -898,6 +917,7 @@ fn drainLoaderEvents() void {
             },
         }
     }
+    return pending.items.len != 0;
 }
 
 fn clearLoaderEvents() void {
@@ -1303,15 +1323,19 @@ fn cleanupRenderResources() void {
 }
 
 fn windowUsesLayeredOpacity() bool {
-    return !g_wine_mode;
+    return g_rounded_corners or g_window_animations;
+}
+
+fn windowHasRoundedCorners() bool {
+    return g_rounded_corners;
 }
 
 fn windowCornerRadiusPx() f32 {
-    return bytegui.ByteGUI_ImplWin32_CornerRadiusPx(CORNER_RADIUS, windowUsesLayeredOpacity());
+    return bytegui.ByteGUI_ImplWin32_CornerRadiusPx(CORNER_RADIUS, windowHasRoundedCorners());
 }
 
 fn applyWindowShape() void {
-    bytegui.ByteGUI_ImplWin32_ApplyCornerOnlyRoundedWindowShapeLogical(CORNER_RADIUS, windowUsesLayeredOpacity());
+    bytegui.ByteGUI_ImplWin32_ApplyCornerOnlyRoundedWindowShapeLogical(CORNER_RADIUS, windowHasRoundedCorners());
 }
 
 fn applyBaseStyle() void {
@@ -1486,7 +1510,7 @@ fn bringWindowToFront() void {
 
 fn showStartupWindow() void {
     const hwnd = g_hwnd orelse return;
-    if (g_wine_mode) {
+    if (!g_window_animations) {
         _ = c.ShowWindow(hwnd, c.SW_SHOW);
         bringWindowToFront();
         _ = c.UpdateWindow(hwnd);
@@ -1507,7 +1531,7 @@ fn startWindowAnimation(typ: WindowAnimType) void {
     _ = c.GetWindowRect(hwnd, &rc);
 
     cancelCloseCountdown();
-    if (g_wine_mode) {
+    if (!g_window_animations) {
         g_window_anim = .{};
         switch (typ) {
             .slide_in, .fade_in_restore => {
@@ -1972,6 +1996,7 @@ fn layoutOutputText(text: []const u8) ?OutputTextLayout {
         .text = text,
         .viewport = outputViewportSizeFromRect(rect),
         .scrollbar_reserved_width = scaleF(OUTPUT_SCROLLBAR_W + OUTPUT_SCROLLBAR_PAD * 2.0),
+        .preserve_leading_whitespace = true,
     });
 }
 
@@ -2836,7 +2861,7 @@ fn refreshGamePathStatus() void {
         return;
     }
     if (g_game_exe_path) |path| allocator.free(path);
-    g_game_exe_path = loader.resolveGameExe(g_game_exe_override_path, g_environ, allocator) catch null;
+    g_game_exe_path = loader.resolveGameExeWithScan(g_game_exe_override_path, g_environ, allocator, g_game_scan) catch null;
     g_startup_target_pid = loader.findTargetProcess();
     setLoaderTargetRunning(g_startup_target_pid != 0);
     syncLaunchButtonStateImmediate();
@@ -3186,17 +3211,17 @@ fn wndProc(hwnd: c.HWND, msg: c.UINT, w_param: c.WPARAM, l_param: c.LPARAM) call
             if (result != -1) return result;
         },
         c.WM_SIZING => {
-            bytegui.ByteGUI_ImplWin32_PrepareCornerOnlyRoundedWindowResize(CORNER_RADIUS, windowUsesLayeredOpacity(), msg, l_param);
+            bytegui.ByteGUI_ImplWin32_PrepareCornerOnlyRoundedWindowResize(CORNER_RADIUS, windowHasRoundedCorners(), msg, l_param);
             return 1;
         },
         c.WM_WINDOWPOSCHANGING => {
-            bytegui.ByteGUI_ImplWin32_PrepareCornerOnlyRoundedWindowResize(CORNER_RADIUS, windowUsesLayeredOpacity(), msg, l_param);
+            bytegui.ByteGUI_ImplWin32_PrepareCornerOnlyRoundedWindowResize(CORNER_RADIUS, windowHasRoundedCorners(), msg, l_param);
         },
         c.WM_SIZE => {
             if (w_param == c.SIZE_MINIMIZED) {
                 g_was_minimized = true;
             } else {
-                _ = bytegui.ByteGUI_ImplWin32_HandleCornerOnlyRoundedWindowSize(CORNER_RADIUS, windowUsesLayeredOpacity(), w_param, l_param);
+                _ = bytegui.ByteGUI_ImplWin32_HandleCornerOnlyRoundedWindowSize(CORNER_RADIUS, windowHasRoundedCorners(), w_param, l_param);
                 if (w_param == c.SIZE_RESTORED and g_was_minimized) {
                     g_was_minimized = false;
                     startWindowAnimation(.fade_in_restore);
@@ -3220,7 +3245,7 @@ fn wndProc(hwnd: c.HWND, msg: c.UINT, w_param: c.WPARAM, l_param: c.LPARAM) call
             }
 
             _ = suggested_rect;
-            bytegui.ByteGUI_ImplWin32_ApplyCornerOnlyRoundedDpiWindowPos(CORNER_RADIUS, windowUsesLayeredOpacity(), l_param);
+            bytegui.ByteGUI_ImplWin32_ApplyCornerOnlyRoundedDpiWindowPos(CORNER_RADIUS, windowHasRoundedCorners(), l_param);
             return 0;
         },
         c.WM_ERASEBKGND => return 1,
@@ -3277,7 +3302,7 @@ fn initGUIResources(platform_hwnd: ?bgc.HWND) void {
     _ = bytegui.ByteGUI_ImplWin32_Init(platform_hwnd);
 }
 
-fn initializeGUIState() void {
+fn initializeGUIState(config: cli.LaunchConfig) void {
     refreshEfmiAvailability();
     if (debugAutoscrollMode()) {
         enterDebugAutoscrollMode();
@@ -3286,6 +3311,7 @@ fn initializeGUIState() void {
         return;
     }
     refreshGamePathStatus();
+    if (config.debug.detection_report) appendDetectionReport(config);
     appendInitialStatusLines();
     if (!startLoaderWorker()) appendStatus(strings.status_monitor_failed, .{});
     startUpdateCheckWorker();
@@ -3308,11 +3334,11 @@ fn prewarmVisibleTextCaches() void {
     }
 }
 
-noinline fn initGUIApp(instance: ?c.HMODULE, debug_options: cli.DebugOptions) bool {
+noinline fn initGUIApp(instance: ?c.HMODULE, config: cli.LaunchConfig) bool {
     bytegui.BYTEGUI_CHECKVERSION();
     _ = ByteGUI.CreateContext() orelse return false;
-    ByteGUI.DebugSetBoxesEnabled(debug_options.boxes);
-    ByteGUI.DebugSetAutoscrollEnabled(debug_options.autoscroll);
+    ByteGUI.DebugSetBoxesEnabled(config.debug.boxes);
+    ByteGUI.DebugSetAutoscrollEnabled(config.debug.autoscroll);
 
     var window_config = ByteGUIPlatformWindowConfig{};
     window_config.Instance = if (instance) |handle| @ptrFromInt(@intFromPtr(handle)) else null;
@@ -3340,7 +3366,7 @@ noinline fn initGUIApp(instance: ?c.HMODULE, debug_options: cli.DebugOptions) bo
 
     const window_size = platformWindowSize();
     if (!bytegui.ByteGUI_ImplOpenGL_Init(platform_hwnd, @intFromFloat(window_size.x), @intFromFloat(window_size.y))) return false;
-    initializeGUIState();
+    initializeGUIState(config);
     if (asset_thread) |thread| {
         thread.join();
         asset_thread = null;
@@ -3371,17 +3397,25 @@ fn shutdownGUIApp() void {
     clearStatusLines();
 }
 
-fn runGUI(debug_options: cli.DebugOptions) !u8 {
+fn guiAnimating() bool {
+    return g_update_available or g_window_anim.typ != .none or g_close_countdown.active or
+        g_output_scroll_animating or g_output_scroll_snap_pending or g_output_scroll_fast_settle_active or
+        g_output_drag_mode != .none or debugAutoscrollMode();
+}
+
+fn runGUI(config: cli.LaunchConfig) !u8 {
     g_version_display = try computeVersionDisplay(&g_version_display_buf);
-    if (!initGUIApp(c.GetModuleHandleA(null), debug_options)) {
+    if (!initGUIApp(c.GetModuleHandleA(null), config)) {
         shutdownGUIApp();
         return 1;
     }
     defer shutdownGUIApp();
-
     var msg = std.mem.zeroes(c.MSG);
+    var redraw_until = c.GetTickCount64() + 1000;
     while (g_running) {
+        var had_message = false;
         while (c.PeekMessageW(&msg, null, 0, 0, c.PM_REMOVE) != c.FALSE) {
+            had_message = true;
             _ = c.TranslateMessage(&msg);
             _ = c.DispatchMessageW(&msg);
             if (msg.message == c.WM_QUIT) g_running = false;
@@ -3390,15 +3424,27 @@ fn runGUI(debug_options: cli.DebugOptions) !u8 {
 
         const io = ByteGUI.GetIO();
         const dt = @min(if (io.DeltaTime > 0.0) io.DeltaTime else 1.0 / 60.0, 1.0 / 30.0);
-        drainLoaderEvents();
-        drainUpdateCheckResult();
+        const had_loader_events = drainLoaderEvents();
+        const update_changed = drainUpdateCheckResult();
+        const launch_button_was_enabled = g_launch_btn_enabled;
         updateLaunchButtonState();
         updateHoverStates(dt);
         updateAnimations(dt);
         ByteGUI.DebugUpdateAutoscroll(dt, debugAutoscrollCallbacks());
         updateOutputSmoothScroll(dt);
         updateOutputDragFromCursor(dt);
+        if (had_message or had_loader_events or update_changed or launch_button_was_enabled != g_launch_btn_enabled) {
+            redraw_until = c.GetTickCount64() + 1000;
+        }
         if (!g_running or g_hwnd == null) break;
+        if (c.IsIconic(g_hwnd.?) != c.FALSE) {
+            c.Sleep(50);
+            continue;
+        }
+        if (c.GetTickCount64() >= redraw_until and !guiAnimating()) {
+            c.Sleep(16);
+            continue;
+        }
 
         bytegui.ByteGUI_ImplOpenGL_NewFrame();
         bytegui.ByteGUI_ImplWin32_NewFrame();
@@ -3410,7 +3456,7 @@ fn runGUI(debug_options: cli.DebugOptions) !u8 {
         _ = bytegui.ByteGUI_ImplOpenGL_BeginFrame(&clear_color);
         bytegui.ByteGUI_ImplOpenGL_RenderDrawData(ByteGUI.GetDrawData());
         _ = bytegui.ByteGUI_ImplOpenGL_Present();
-        c.Sleep(1);
+        c.Sleep(16);
     }
     return 0;
 }
@@ -3420,19 +3466,10 @@ pub fn main(init: std.process.Init.Minimal) void {
     const config = cli.parseLaunchConfig(allocator, init.environ, init.args) catch |err| {
         switch (err) {
             error.OutOfMemory => cli.showArgumentError(strings.cli.parse_oom),
-            error.MissingForceWineModeValue => cli.showArgumentError(cli.describeParseArgsError(error.MissingForceWineModeValue)),
-            error.InvalidForceWineModeValue => cli.showArgumentError(cli.describeParseArgsError(error.InvalidForceWineModeValue)),
-            error.MissingAllowMinimizeValue => cli.showArgumentError(cli.describeParseArgsError(error.MissingAllowMinimizeValue)),
-            error.InvalidAllowMinimizeValue => cli.showArgumentError(cli.describeParseArgsError(error.InvalidAllowMinimizeValue)),
             error.MissingGamePathValue => cli.showArgumentError(cli.describeParseArgsError(error.MissingGamePathValue)),
             error.InvalidGamePathValue => cli.showArgumentError(cli.describeParseArgsError(error.InvalidGamePathValue)),
             error.InvalidEfmiPathValue => cli.showArgumentError(cli.describeParseArgsError(error.InvalidEfmiPathValue)),
-            error.MissingDebugValue => cli.showArgumentError(cli.describeParseArgsError(error.MissingDebugValue)),
-            error.InvalidDebugValue => cli.showArgumentError(cli.describeParseArgsError(error.InvalidDebugValue)),
-            error.MutuallyExclusiveDx11AndEfmi => cli.showArgumentError(cli.describeParseArgsError(error.MutuallyExclusiveDx11AndEfmi)),
             error.MutuallyExclusiveGamePathAndEfmi => cli.showArgumentError(cli.describeParseArgsError(error.MutuallyExclusiveGamePathAndEfmi)),
-            error.MutuallyExclusiveAutoYesAndGUI => cli.showArgumentError(cli.describeParseArgsError(error.MutuallyExclusiveAutoYesAndGUI)),
-            error.MutuallyExclusiveCliAndGUIArgs => cli.showArgumentError(cli.describeParseArgsError(error.MutuallyExclusiveCliAndGUIArgs)),
         }
         std.process.exit(1);
     };
@@ -3445,12 +3482,17 @@ pub fn main(init: std.process.Init.Minimal) void {
     g_efmi_launcher_path = config.efmi_launcher_path;
     g_efmi_on_launch = config.efmi_requested and config.efmi_search_enabled;
     g_force_dx11 = config.dx11;
-    g_wine_mode = if (config.cli) false else resolveWineMode(config);
-    g_allow_minimize = if (config.cli) true else resolveAllowMinimize(config, g_wine_mode);
+    g_game_scan = config.debug.gameScan();
+    if (!config.cli) {
+        const features = resolveUiFeatures(config);
+        g_rounded_corners = features.rounded_corners;
+        g_window_animations = features.window_animations;
+        g_allow_minimize = features.allow_minimize;
+    }
     const code = if (config.cli)
         cli.run(allocator, init.environ, if (config.silent) .silent else .visible, embedded_dll, config) catch 1
     else blk: {
-        break :blk runGUI(config.debug) catch 1;
+        break :blk runGUI(config) catch 1;
     };
     std.process.exit(code);
 }

@@ -1,8 +1,5 @@
 // User-facing text and GUI font subset inputs.
-// I may support multiple languages in the future,
-// likely by shipping separate binaries for each language.
-// If I do that, I'll add a build argument to define which locale to use,
-// with an ALL option or something similar.
+// Future localization can use build-selected string and font subset groups.
 const std = @import("std");
 
 // Application/window text
@@ -131,26 +128,32 @@ pub fn describeEfmiLaunchError(err: anyerror) []const u8 {
     };
 }
 
+pub const detection_report = struct {
+    pub const title = "Detection report";
+    pub const current_version = "Current version";
+    pub const efmi = "EFMI";
+    pub const game = "Game";
+    pub const known_path = "Known path";
+    pub const path_override = "Override";
+    pub const player_log = "Player.log";
+    pub const known_paths = "Known paths";
+    pub const registry = "Registry";
+    pub const na = "n/a";
+    pub const none = "none";
+    pub const disabled = "disabled";
+    pub const not_found = "not found";
+    pub const found = "found";
+};
+
 // CLI user-facing text
 pub const cli = struct {
     pub const console_title = "Endfield Uncensored CLI";
     pub const efmi_missing_path_cli_message = "You need to specify a location with --EFMI <PATH_TO_XXMI Launcher.exe>.";
     pub const efmi_disable_gui_message = "In GUI mode, use --EFMI off to force disable EFMI discovery.";
-    pub const bool_override_usage = "Use on/off, yes/no, true/false, y/n, or t/f.";
-
-    pub const parse_missing_force_wine_mode_value = "Missing boolean value for --force-wine-mode. " ++ bool_override_usage;
-    pub const parse_invalid_force_wine_mode_value = "Invalid boolean value for --force-wine-mode. " ++ bool_override_usage;
-    pub const parse_missing_allow_minimize_value = "Missing boolean value for --allow-minimize. " ++ bool_override_usage;
-    pub const parse_invalid_allow_minimize_value = "Invalid boolean value for --allow-minimize. " ++ bool_override_usage;
     pub const parse_missing_game_path_value = "Missing value for --game-path. Pass a path to Endfield.exe.";
     pub const parse_invalid_game_path_value = "Invalid value for --game-path. It must point to an existing .exe file.";
     pub const parse_invalid_efmi_path_value = "Invalid value for --EFMI. It must point to an existing .exe file.";
-    pub const parse_missing_debug_value = "Missing value for -d/--debug. Use one or more values, like: -d boxes or --debug autoscroll";
-    pub const parse_invalid_debug_value = "Invalid value for -d/--debug. Supported values: boxes/b, autoscroll/as";
-    pub const parse_mutually_exclusive_dx11_and_efmi = "--DX11 is mutually exclusive with --EFMI.";
     pub const parse_mutually_exclusive_game_path_and_efmi = "--game-path is mutually exclusive with --EFMI.";
-    pub const parse_mutually_exclusive_auto_yes_and_gui = "-y and --yes are mutually exclusive with GUI mode.";
-    pub const parse_mutually_exclusive_cli_and_gui_args = "CLI arguments are mutually exclusive with GUI-only arguments.";
     pub const parse_unknown = "Unknown argument error.";
     pub const parse_oom = "Not enough memory to parse command line.";
 
@@ -190,19 +193,10 @@ pub const cli = struct {
 
     pub fn describeParseArgsError(err: anyerror) []const u8 {
         return switch (err) {
-            error.MissingForceWineModeValue => parse_missing_force_wine_mode_value,
-            error.InvalidForceWineModeValue => parse_invalid_force_wine_mode_value,
-            error.MissingAllowMinimizeValue => parse_missing_allow_minimize_value,
-            error.InvalidAllowMinimizeValue => parse_invalid_allow_minimize_value,
             error.MissingGamePathValue => parse_missing_game_path_value,
             error.InvalidGamePathValue => parse_invalid_game_path_value,
             error.InvalidEfmiPathValue => parse_invalid_efmi_path_value,
-            error.MissingDebugValue => parse_missing_debug_value,
-            error.InvalidDebugValue => parse_invalid_debug_value,
-            error.MutuallyExclusiveDx11AndEfmi => parse_mutually_exclusive_dx11_and_efmi,
             error.MutuallyExclusiveGamePathAndEfmi => parse_mutually_exclusive_game_path_and_efmi,
-            error.MutuallyExclusiveAutoYesAndGUI => parse_mutually_exclusive_auto_yes_and_gui,
-            error.MutuallyExclusiveCliAndGUIArgs => parse_mutually_exclusive_cli_and_gui_args,
             else => parse_unknown,
         };
     }
@@ -211,6 +205,16 @@ pub const cli = struct {
 fn appendLine(list: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, line: []const u8) !void {
     try list.appendSlice(allocator, line);
     try list.append(allocator, '\n');
+}
+
+fn appendSubsetReportLabel(list: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, label: []const u8) !void {
+    var line_buf: [64]u8 = undefined;
+    try appendLine(list, allocator, try std.fmt.bufPrint(&line_buf, "{s}:", .{label}));
+}
+
+fn appendSubsetReportValue(list: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, value: []const u8) !void {
+    var line_buf: [std.Io.Dir.max_path_bytes]u8 = undefined;
+    try appendLine(list, allocator, try std.fmt.bufPrint(&line_buf, "    {s}", .{value}));
 }
 
 fn appendSubsetLabel(list: *std.ArrayListUnmanaged(u8), allocator: std.mem.Allocator, label: []const u8) !void {
@@ -330,6 +334,21 @@ pub fn buildTextboxSubsetText(allocator: std.mem.Allocator) ![]u8 {
     try appendLine(&lines, allocator, describeEfmiLaunchError(error.AccessDenied));
     try appendLine(&lines, allocator, describeEfmiLaunchError(error.InvalidExecutablePath));
     try appendLine(&lines, allocator, describeEfmiLaunchError(error.CreateProcessFailed));
+
+    try appendLine(&lines, allocator, detection_report.title);
+    try appendSubsetReportLabel(&lines, allocator, detection_report.current_version);
+    try appendSubsetReportLabel(&lines, allocator, detection_report.efmi);
+    try appendSubsetReportLabel(&lines, allocator, detection_report.game);
+    try appendSubsetReportLabel(&lines, allocator, detection_report.known_path);
+    try appendSubsetReportLabel(&lines, allocator, detection_report.path_override);
+    try appendSubsetReportLabel(&lines, allocator, detection_report.player_log);
+    try appendSubsetReportLabel(&lines, allocator, detection_report.known_paths);
+    try appendSubsetReportLabel(&lines, allocator, detection_report.registry);
+    try appendSubsetReportValue(&lines, allocator, detection_report.na);
+    try appendSubsetReportValue(&lines, allocator, detection_report.none);
+    try appendSubsetReportValue(&lines, allocator, detection_report.disabled);
+    try appendSubsetReportValue(&lines, allocator, detection_report.not_found);
+    try appendSubsetReportValue(&lines, allocator, detection_report.found);
 
     try lines.appendSlice(allocator, "0123456789-");
     return try lines.toOwnedSlice(allocator);

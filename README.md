@@ -2,7 +2,7 @@
 
 Endfield Uncensored is a standalone Windows loader and runtime patch for *Arknights: Endfield* that removes the transparency-based censorship filter.
 
-![Version](https://img.shields.io/badge/version-5.0.0-blue)
+![Version](https://img.shields.io/badge/version-5.1.1-blue)
 ![License](https://img.shields.io/badge/license-AGPL--3.0-green)
 
 ## Highlights
@@ -38,7 +38,7 @@ If your antivirus flags the build, report it in GitHub issues. I try to avoid fl
 
 ## Quick Start
 
-1. Download the latest `EFU.exe` from the [Releases](https://dynamibyte.com/Endfield-Uncensored/releases) page
+1. Download the `EFU.exe` from the [latest release](https://dynamibyte.com/Endfield-Uncensored/releases/latest)
 2. Run `EFU.exe` as Administrator
 3. If EFU finds the game path, press `Launch Game`
 4. If EFU does not find the path, or you prefer not to launch from the app, start the game normally and EFU will inject when `Endfield.exe` appears
@@ -71,7 +71,7 @@ EFU includes an Alt+F12 in-game toggle.
 
 ### Common arguments
 
-Arguments are case-insensitive. Prefixes `-`, `--`, and `/` are accepted. Boolean values are also case-insensitive; use `true|false` in examples, but `on|off`, `yes|no`, `y|n`, and `t|f` also work.
+Arguments are case-insensitive. Prefixes `-`, `--`, and `/` are accepted. Some arguments are toggleable, with optional boolean values. Boolean values are case-insensitive; `true|false`, `on|off`, `yes|no`, `y|n`, and `t|f` work.
 
 - `-c` / `--cli`: interactive console mode
 - `-s` / `--silent`: one-shot launch and inject flow with error popups instead of an interactive console
@@ -80,15 +80,20 @@ Arguments are case-insensitive. Prefixes `-`, `--`, and `/` are accepted. Boolea
 - `-y` / `--yes`: auto-confirm prompts used by the EFMI CLI flow
 - `--EFMI [PATH_TO_XXMI Launcher.exe]`: launch EFMI through XXMI, optionally using an explicit launcher path
 - `--EFMI false`: prevent EFU from auto-detecting XXMI and showing the EFMI button in the GUI
-- `--wm` / `--fwm` / `--force-wine-mode true|false`: GUI-only override for Wine detection
-- `--am` / `--allow-minimize true|false`: GUI-only override for minimize behavior
+- `--rc` / `--rounded-corners [true|false]`: toggle rounded corners, or add a boolean value to force a state
+- `--wa` / `--window-animations [true|false]`: toggle window animations, or add a boolean value to force a state
+- `--am` / `--allow-minimize [true|false]`: toggle minimize support, or add a boolean value to force a state
 
 ### Debug arguments
 
 `-d` / `--debug` accepts one or more comma-separated values:
 
 - `boxes` / `b`: show GUI development overlays
-- `autoscroll` / `as`: disable game launching 
+- `autoscroll` / `as`: test textbox autoscroll behavior
+- `no-registry` / `nr`: skip registry game detection
+- `no-player-log` / `npl`: skip Player.log game detection
+- `no-known-paths` / `nkp`: skip known-path game detection
+- `detection-report` / `dr`: report version, EFMI, and game detection results
 
 ### EFMI / XXMI integration
 
@@ -240,7 +245,9 @@ The bundled fonts are not covered by the project license. They remain under thei
 
 ## Links
 
-- Releases: [GitHub Releases](https://dynamibyte.com/Endfield-Uncensored/releases)
-- GameBanana: [Endfield Uncensored](https://gb.dynamibyte.com/efu)
-- Issues: [GitHub Issues](https://dynamibyte.com/Endfield-Uncensored/issues)
-- Discord: [`dynamicbyte`](https://discord.dynamibyte.com/)
+- [GitHub Releases](https://github.com/DynamiByte/Endfield-Uncensored/releases)
+- [ByteDepot Releases](https://git.dynamibyte.com/DynamiByte/Endfield-Uncensored/releases)
+- [Endfield Uncensored](https://gb.dynamibyte.com/efu)
+- [GitHub Issues](https://github.com/DynamiByte/Endfield-Uncensored/issues)
+- [ByteDepot Issues](https://git.dynamibyte.com/DynamiByte/Endfield-Uncensored/issues)
+- [`dynamicbyte`](https://dynamibyte.com/discord)
